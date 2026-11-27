@@ -30,9 +30,30 @@ const routes = [
         meta: { requiresAuth: true },
         children: [
             { path: '', redirect: '/dashboard' },
-            { path: 'dashboard', name: 'dashboard', component: DashboardView },
-            // Route Master Data, Mutasi Stok, & Restock Pipeline ditambahkan di Hari 4–8
+            {
+                path: 'dashboard',
+                name: 'dashboard',
+                component: DashboardView,
+                meta: { requiresAuth: true },
+            },
+            {
+                path: 'master/products',
+                name: 'master-products',
+                component: () => import('../views/master/ProductListView.vue'),
+                meta: { requiresAuth: true },
+            },
+            {
+                path: 'master/suppliers',
+                name: 'master-suppliers',
+                component: () => import('../views/master/SupplierListView.vue'),
+                meta: { requiresAuth: true },
+            },
+            // Route Mutasi Stok & Restock Pipeline ditambahkan di Hari 6–8
         ],
+    },
+    {
+        path: '/:pathMatch(.*)*',
+        redirect: '/dashboard',
     },
 ];
 
@@ -43,10 +64,12 @@ const router = createRouter({
 
 router.beforeEach((to, from, next) => {
     const isAuthenticated = !!localStorage.getItem('token');
+    const requiresAuth = to.matched.some((record) => record.meta?.requiresAuth);
+    const guestOnly = to.matched.some((record) => record.meta?.guestOnly);
 
-    if (to.meta.requiresAuth && !isAuthenticated) {
+    if (requiresAuth && !isAuthenticated) {
         next({ name: 'login' });
-    } else if (to.meta.guestOnly && isAuthenticated) {
+    } else if (guestOnly && isAuthenticated) {
         next({ name: 'dashboard' });
     } else {
         next();

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Supplier extends Model
 {
-    protected $fillable = ['name', 'whatsapp', 'address'];
+    protected $fillable = ['name', 'whatsapp', 'address', 'notes'];
 
     public function products(): HasMany
     {

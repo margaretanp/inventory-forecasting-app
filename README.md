@@ -116,3 +116,4 @@ Buka browser Anda dan kunjungi:
 - **Master Data**: Monitoring stok aktual, lead time, batas safety stock, dan titik pemesanan ulang (ROP).
 - **Mutasi Stok (Stock Movements)**: Pencatatan barang masuk (*in*) dan barang keluar (*out*).
 - **Import CSV**: Fitur upload berkas CSV inventaris langsung ke database.
+
