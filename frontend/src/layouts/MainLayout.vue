@@ -79,7 +79,13 @@ const handleLogout = async () => {
             </div>
           </div>
 
-          <a href="#" class="block px-3 py-2.5 rounded-lg text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition">Mutasi Stok</a>
+          <RouterLink
+            to="/stock-movements"
+            class="block px-3 py-2.5 rounded-lg text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition"
+            active-class="bg-amber-100 text-amber-900 font-semibold"
+          >
+            Mutasi Stok
+          </RouterLink>
           <a href="#" class="block px-3 py-2.5 rounded-lg text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition">Restock Pipeline</a>
         </nav>
       </div>

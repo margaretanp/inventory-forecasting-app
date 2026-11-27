@@ -48,7 +48,13 @@ const routes = [
                 component: () => import('../views/master/SupplierListView.vue'),
                 meta: { requiresAuth: true },
             },
-            // Route Mutasi Stok & Restock Pipeline ditambahkan di Hari 6–8
+            {
+                path: 'stock-movements',
+                name: 'stock-movements',
+                component: () => import('../views/StockMovementListView.vue'),
+                meta: { requiresAuth: true },
+            },
+            // Route Restock Pipeline ditambahkan di Hari 7–8
         ],
     },
     {
