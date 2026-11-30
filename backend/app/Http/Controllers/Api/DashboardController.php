@@ -132,11 +132,15 @@ class DashboardController extends Controller
 
         $product = Product::findOrFail($request->input('product_id'));
 
+        $formatSql = DB::getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', transaction_date)"
+            : "DATE_FORMAT(transaction_date, '%Y-%m')";
+
         // Retrieve historical monthly usages
         $monthlyUsages = $product->stockMovements()
             ->where('type', 'out')
             ->select(
-                DB::raw("DATE_FORMAT(transaction_date, '%Y-%m') as period_month"),
+                DB::raw("{$formatSql} as period_month"),
                 DB::raw('SUM(quantity) as total_out')
             )
             ->groupBy('period_month')
@@ -266,10 +270,14 @@ class DashboardController extends Controller
      */
     protected function calculateProductForecastDetails(Product $product, float $alpha): array
     {
+        $formatSql = DB::getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', transaction_date)"
+            : "DATE_FORMAT(transaction_date, '%Y-%m')";
+
         $monthlyUsages = $product->stockMovements()
             ->where('type', 'out')
             ->select(
-                DB::raw("DATE_FORMAT(transaction_date, '%Y-%m') as period_month"),
+                DB::raw("{$formatSql} as period_month"),
                 DB::raw('SUM(quantity) as total_out')
             )
             ->groupBy('period_month')

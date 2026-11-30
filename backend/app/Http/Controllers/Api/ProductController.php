@@ -4,12 +4,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Services\InventoryForecastService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
+    public function __construct(
+        protected InventoryForecastService $forecastService
+    ) {}
     /**
      * Display a listing of the resource.
      */
@@ -80,11 +84,12 @@ class ProductController extends Controller
         $validated['status'] = $validated['status'] ?? 'safe';
 
         $product = Product::create($validated);
+        $this->forecastService->calculateForProduct($product->fresh());
 
         return response()->json([
             'status' => 'success',
             'message' => 'Produk bahan baku berhasil ditambahkan.',
-            'data' => $product->load('supplier'),
+            'data' => $product->fresh()->load('supplier'),
         ], 201);
     }
 
@@ -120,11 +125,12 @@ class ProductController extends Controller
         ]);
 
         $product->update($validated);
+        $this->forecastService->calculateForProduct($product->fresh());
 
         return response()->json([
             'status' => 'success',
             'message' => 'Data bahan baku berhasil diperbarui.',
-            'data' => $product->load('supplier'),
+            'data' => $product->fresh()->load('supplier'),
         ]);
     }
 

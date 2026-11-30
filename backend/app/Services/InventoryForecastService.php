@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\Forecast;
 use App\Models\Product;
+use App\Models\RestockOrder;
 use App\Models\RestockRecommendation;
+use App\Models\Supplier;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -20,10 +22,14 @@ class InventoryForecastService
     public function calculateForProduct(Product $product, float $alpha = 0.3): array
     {
         // 1. Rekap total pemakaian ('out') per bulan secara kronologis
+        $formatSql = DB::getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', transaction_date)"
+            : "DATE_FORMAT(transaction_date, '%Y-%m')";
+
         $monthlyMovements = $product->stockMovements()
             ->where('type', 'out')
             ->select(
-                DB::raw("DATE_FORMAT(transaction_date, '%Y-%m') as period_month"),
+                DB::raw("{$formatSql} as period_month"),
                 DB::raw('SUM(quantity) as total_out')
             )
             ->groupBy('period_month')
@@ -31,8 +37,22 @@ class InventoryForecastService
             ->get();
 
         if ($monthlyMovements->isEmpty()) {
+            // Evaluasi status persediaan berdasarkan nilai safety stock & ROP yang ada
+            $status = $product->status ?? 'safe';
+            if ($product->safety_stock > 0 && $product->current_stock <= $product->safety_stock) {
+                $status = 'critical';
+            } elseif ($product->reorder_point > 0 && $product->current_stock <= $product->reorder_point) {
+                $status = 'warning';
+            }
+            if ($status !== ($product->status ?? 'safe')) {
+                $product->update(['status' => $status]);
+            }
+            if (in_array($status, ['critical', 'warning'], true)) {
+                $this->syncRestockPipeline($product->fresh(), $status, 0);
+            }
+
             return [
-                'product' => $product,
+                'product' => $product->fresh(),
                 'forecasts' => [],
                 'recommendation' => null,
                 'average_mape' => null,
@@ -97,10 +117,21 @@ class InventoryForecastService
         $leadTime = max(1, (int) $product->lead_time_days);
 
         // Rumus Safety Stock praktis: (Pemakaian Harian Maksimum - Rata-rata Pemakaian Harian) * Lead Time
-        $safetyStock = max(0, ($maxDailyUsage - $avgDailyUsage) * $leadTime);
+        $safetyStock = ($maxDailyUsage - $avgDailyUsage) * $leadTime;
+        // Jika data pemakaian variasi = 0 atau baru 1 periode, gunakan buffer minimum 20% dari konsumsi lead time
+        if ($safetyStock <= 0 && $avgDailyUsage > 0) {
+            $safetyStock = round(0.2 * $avgDailyUsage * $leadTime, 2);
+            if ($safetyStock <= 0) {
+                $safetyStock = 1.0;
+            }
+        }
+        $safetyStock = max(0, $safetyStock);
 
         // Rumus Reorder Point: (Rata-rata Pemakaian Harian * Lead Time) + Safety Stock
         $reorderPoint = ($avgDailyUsage * $leadTime) + $safetyStock;
+        if ($reorderPoint <= 0 && $avgDailyUsage > 0) {
+            $reorderPoint = round($avgDailyUsage * $leadTime, 2);
+        }
 
         // Target stok untuk menutup kebutuhan bulan depan + safety stock
         $targetStock = $nextForecastQty + $safetyStock;
@@ -125,6 +156,17 @@ class InventoryForecastService
             'status' => $status,
         ]);
 
+        // Simpan / update ke tabel products
+        $product->update([
+            'safety_stock' => round($safetyStock, 2),
+            'reorder_point' => round($reorderPoint, 2),
+            'status' => $status,
+            'optimal_alpha' => $alpha,
+        ]);
+
+        // Auto-ROP Pipeline: Otomatis sinkronkan / terbitkan tiket restock order ke kolom To Order
+        $this->syncRestockPipeline($product->fresh(), $status, (float) $recommendedOrderQty);
+
         $averageMape = count($mapeList) > 0 ? round(array_sum($mapeList) / count($mapeList), 2) : 0;
 
         return [
@@ -136,6 +178,50 @@ class InventoryForecastService
             'forecasts' => $savedForecasts,
             'recommendation' => $recommendation,
         ];
+    }
+
+    /**
+     * Otomatis menerbitkan atau memperbarui tiket Restock Order pada kolom To Order
+     * jika produk berada pada status 'critical' atau 'warning'.
+     */
+    public function syncRestockPipeline(Product $product, string $status, float $recommendedOrderQty = 0): ?RestockOrder
+    {
+        if (!in_array($status, ['critical', 'warning'], true)) {
+            return null;
+        }
+
+        // Cek apakah produk sudah memiliki tiket aktif di restock_orders dengan status 'to_order' atau 'purchased'
+        $activeOrder = RestockOrder::where('product_id', $product->id)
+            ->whereIn('status', ['to_order', 'purchased'])
+            ->first();
+
+        // Hitung estimasi kuantitas order yang masuk akal:
+        // Rumus: max(1, ceil(($product->reorder_point * 2) - $product->current_stock))
+        $calcQty = ($product->reorder_point * 2) - $product->current_stock;
+        $qtyOrder = max(1.0, (float) ceil(max($recommendedOrderQty, $calcQty)));
+
+        if ($activeOrder) {
+            // Jika tiket 'to_order' sudah ada, jangan buat tiket ganda.
+            // Perbarui qty_order jika kebutuhan meningkat
+            if ($activeOrder->status === 'to_order') {
+                if ($qtyOrder > (float) $activeOrder->qty_order) {
+                    $activeOrder->update(['qty_order' => $qtyOrder]);
+                }
+            }
+            return $activeOrder;
+        }
+
+        // Jika belum ada tiket aktif, terbitkan tiket baru di kolom 'to_order'
+        $supplierId = $product->supplier_id ?? Supplier::first()?->id;
+
+        return RestockOrder::create([
+            'product_id' => $product->id,
+            'supplier_id' => $supplierId,
+            'qty_order' => $qtyOrder,
+            'status' => 'to_order',
+            'trigger_type' => 'auto',
+            'is_synced' => false,
+        ]);
     }
 
     /**

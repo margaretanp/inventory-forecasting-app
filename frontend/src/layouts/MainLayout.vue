@@ -77,18 +77,18 @@ const handleLogout = async () => {
 </script>
 
 <template>
-  <div class="flex h-screen bg-[#F7F5F0] overflow-hidden font-sans text-[#2C2623]">
+  <div class="flex h-screen bg-[#F8FAFC] overflow-hidden font-sans text-slate-800">
     <!-- Sidebar Putih Bersih -->
-    <aside class="w-64 bg-white border-r border-[#EAE6DF] flex flex-col justify-between shrink-0 select-none">
+    <aside class="w-64 bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 select-none">
       <div class="p-4 overflow-y-auto">
         <!-- Logo SweetBrew -->
         <div class="flex items-center gap-3 px-2 py-3 mb-5">
-          <div class="w-10 h-10 rounded-xl bg-[#C85A32] text-white flex items-center justify-center shadow-sm shrink-0">
+          <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shrink-0">
             <Coffee class="w-5 h-5 text-white" :stroke-width="2.2" />
           </div>
           <div>
-            <h1 class="font-bold text-lg text-[#2C2623] tracking-tight leading-none">SweetBrew</h1>
-            <p class="text-[11px] text-[#8C827A] mt-1 font-medium">Inventory & Forecasting</p>
+            <h1 class="font-bold text-lg text-slate-900 tracking-tight leading-none">SweetBrew</h1>
+            <p class="text-[11px] text-slate-400 mt-1 font-medium">Inventory & Forecasting</p>
           </div>
         </div>
 
@@ -97,8 +97,8 @@ const handleLogout = async () => {
           <!-- 1. Dashboard & Forecasting -->
           <RouterLink
             to="/dashboard"
-            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
-            active-class="bg-[#FDF0EB] text-[#C85A32] font-bold shadow-2xs"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-700"
+            active-class="bg-emerald-50 text-emerald-700 font-medium shadow-2xs"
           >
             <LayoutDashboard class="w-4 h-4 shrink-0" :stroke-width="2" />
             <span>Dashboard & Forecasting</span>
@@ -109,31 +109,31 @@ const handleLogout = async () => {
             <button
               type="button"
               @click="isMasterOpen = !isMasterOpen"
-              class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition text-left text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
-              :class="{ 'text-[#C85A32] font-semibold bg-[#FDF0EB]/60': route.path.startsWith('/master') }"
+              class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition text-left text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-700"
+              :class="{ 'text-emerald-700 font-medium bg-emerald-50/60': route.path.startsWith('/master') }"
             >
               <div class="flex items-center gap-3">
                 <Layers class="w-4 h-4 shrink-0" :stroke-width="2" />
                 <span>Master Data</span>
               </div>
               <ChevronDown
-                class="w-3.5 h-3.5 text-[#8C827A] transition-transform duration-200"
+                class="w-3.5 h-3.5 text-slate-400 transition-transform duration-200"
                 :class="{ 'rotate-180': isMasterOpen }"
               />
             </button>
-            <div v-show="isMasterOpen" class="pl-8 pr-1 mt-1 space-y-1">
+            <div v-show="isMasterOpen" class="ml-5 pl-3 border-l border-slate-200 mt-1 space-y-1">
               <RouterLink
                 to="/master/products"
-                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
-                active-class="bg-[#FDF0EB] text-[#C85A32] font-bold"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                active-class="bg-emerald-50 text-emerald-700 font-medium"
               >
                 <Box class="w-3.5 h-3.5 shrink-0" />
                 <span>Bahan Baku</span>
               </RouterLink>
               <RouterLink
                 to="/master/suppliers"
-                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
-                active-class="bg-[#FDF0EB] text-[#C85A32] font-bold"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                active-class="bg-emerald-50 text-emerald-700 font-medium"
               >
                 <Truck class="w-3.5 h-3.5 shrink-0" />
                 <span>Supplier</span>
@@ -146,31 +146,31 @@ const handleLogout = async () => {
             <button
               type="button"
               @click="isMovementsOpen = !isMovementsOpen"
-              class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition text-left text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
-              :class="{ 'text-[#C85A32] font-semibold bg-[#FDF0EB]/60': route.path.startsWith('/stock-movements') }"
+              class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition text-left text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-700"
+              :class="{ 'text-emerald-700 font-medium bg-emerald-50/60': route.path.startsWith('/stock-movements') }"
             >
               <div class="flex items-center gap-3">
                 <ArrowRightLeft class="w-4 h-4 shrink-0" :stroke-width="2" />
                 <span>Mutasi Stok</span>
               </div>
               <ChevronDown
-                class="w-3.5 h-3.5 text-[#8C827A] transition-transform duration-200"
+                class="w-3.5 h-3.5 text-slate-400 transition-transform duration-200"
                 :class="{ 'rotate-180': isMovementsOpen }"
               />
             </button>
-            <div v-show="isMovementsOpen" class="pl-8 pr-1 mt-1 space-y-1">
+            <div v-show="isMovementsOpen" class="ml-5 pl-3 border-l border-slate-200 mt-1 space-y-1">
               <RouterLink
                 to="/stock-movements?type=out"
-                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
-                :class="{ 'bg-[#FDF0EB] text-[#C85A32] font-bold': route.path === '/stock-movements' && route.query.type === 'out' }"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                :class="{ 'bg-emerald-50 text-emerald-700 font-medium': route.path === '/stock-movements' && route.query.type === 'out' }"
               >
                 <ArrowUpRight class="w-3.5 h-3.5 text-rose-500 shrink-0" />
                 <span>Pemakaian (Stok Keluar)</span>
               </RouterLink>
               <RouterLink
                 to="/stock-movements?type=in"
-                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
-                :class="{ 'bg-[#FDF0EB] text-[#C85A32] font-bold': route.path === '/stock-movements' && route.query.type === 'in' }"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                :class="{ 'bg-emerald-50 text-emerald-700 font-medium': route.path === '/stock-movements' && route.query.type === 'in' }"
               >
                 <ArrowDownLeft class="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span>Pembelian (Stok Masuk)</span>
@@ -181,8 +181,8 @@ const handleLogout = async () => {
           <!-- 4. Restock Pipeline with Dynamic Badge -->
           <RouterLink
             to="/restock-pipeline"
-            class="flex items-center justify-between px-3 py-2.5 rounded-xl transition text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
-            active-class="bg-[#FDF0EB] text-[#C85A32] font-bold shadow-2xs"
+            class="flex items-center justify-between px-3 py-2.5 rounded-xl transition text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-700"
+            active-class="bg-emerald-50 text-emerald-700 font-medium shadow-2xs"
           >
             <div class="flex items-center gap-3">
               <Sliders class="w-4 h-4 shrink-0" :stroke-width="2" />
@@ -190,7 +190,7 @@ const handleLogout = async () => {
             </div>
             <span
               v-if="toOrderCount > 0"
-              class="w-5 h-5 rounded-full bg-[#C85A32] text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow-xs"
+              class="w-5 h-5 rounded-md bg-red-500 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow-xs"
             >
               {{ toOrderCount }}
             </span>
@@ -199,14 +199,14 @@ const handleLogout = async () => {
       </div>
 
       <!-- Footer User & Logout -->
-      <div class="p-3 border-t border-[#EAE6DF] bg-white flex items-center justify-between gap-2">
+      <div class="p-3 border-t border-slate-200/80 bg-white flex items-center justify-between gap-2">
         <div class="overflow-hidden pr-1">
-          <p class="text-xs font-bold text-[#2C2623] truncate max-w-[130px]" :title="userEmail">
+          <p class="text-xs font-bold text-slate-800 truncate max-w-[130px]" :title="userEmail">
             {{ userEmail }}
           </p>
           <div class="flex items-center gap-1.5 mt-0.5">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-            <span class="text-[10px] text-[#8C827A] font-medium">Akun Aktif</span>
+            <span class="text-[10px] text-slate-400 font-medium">Akun Aktif</span>
           </div>
         </div>
 
@@ -214,7 +214,7 @@ const handleLogout = async () => {
           type="button"
           @click="handleLogout"
           :disabled="isLoggingOut"
-          class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#6B615B] hover:text-rose-600 border border-[#DDD6CC] hover:border-rose-200 hover:bg-rose-50/50 rounded-lg transition shrink-0"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-lg transition shrink-0"
           title="Keluar dari Akun"
         >
           <LogOut class="w-3.5 h-3.5" />

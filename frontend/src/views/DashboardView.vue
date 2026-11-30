@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Box,
@@ -16,10 +16,14 @@ import {
   Mail,
   CheckCircle2,
   XCircle,
-  Info
+  Info,
+  Search,
+  X,
+  Check
 } from 'lucide-vue-next'
 import api from '../api/axios'
 import ImportModal from '../components/ImportModal.vue'
+import SearchableSelect from '../components/SearchableSelect.vue'
 
 const router = useRouter()
 
@@ -151,7 +155,7 @@ const sliderBackground = computed(() => {
   const max = 0.95
   const current = alpha.value
   const pct = ((current - min) / (max - min)) * 100
-  return `linear-gradient(to right, #C85A32 0%, #C85A32 ${pct}%, #E8E4DC ${pct}%, #E8E4DC 100%)`
+  return `linear-gradient(to right, #059669 0%, #059669 ${pct}%, #E2E8F0 ${pct}%, #E2E8F0 100%)`
 })
 
 // --- ApexCharts Configuration ---
@@ -181,7 +185,7 @@ const chartOptions = computed(() => ({
     },
     fontFamily: 'inherit',
   },
-  colors: ['#2C2623', '#C85A32'],
+  colors: ['#0F172A', '#059669'],
   stroke: {
     curve: 'smooth',
     width: [2.5, 2.5],
@@ -193,7 +197,7 @@ const chartOptions = computed(() => ({
       shade: 'light',
       type: 'vertical',
       shadeIntensity: 0.15,
-      gradientToColors: ['#C85A32'],
+      gradientToColors: ['#059669'],
       inverseColors: false,
       opacityFrom: [1, 0.22],
       opacityTo: [1, 0.01],
@@ -202,8 +206,8 @@ const chartOptions = computed(() => ({
   },
   markers: {
     size: [4.5, 4.5],
-    colors: ['#2C2623', '#FFFFFF'],
-    strokeColors: ['#2C2623', '#C85A32'],
+    colors: ['#0F172A', '#FFFFFF'],
+    strokeColors: ['#0F172A', '#059669'],
     strokeWidth: 2,
     hover: { size: 6 },
   },
@@ -211,7 +215,7 @@ const chartOptions = computed(() => ({
     categories: forecastData.value?.chart?.labels || [],
     labels: {
       style: {
-        colors: '#9CA3AF',
+        colors: '#94A3B8',
         fontSize: '11px',
         fontWeight: 500,
       },
@@ -222,7 +226,7 @@ const chartOptions = computed(() => ({
   yaxis: {
     labels: {
       style: {
-        colors: '#9CA3AF',
+        colors: '#94A3B8',
         fontSize: '11px',
         fontWeight: 500,
       },
@@ -230,7 +234,7 @@ const chartOptions = computed(() => ({
     },
   },
   grid: {
-    borderColor: '#F0ECE1',
+    borderColor: '#F1F5F9',
     strokeDashArray: 3,
     xaxis: { lines: { show: false } },
     yaxis: { lines: { show: true } },
@@ -378,6 +382,17 @@ const onImportSuccess = async () => {
   await Promise.all([fetchSummary(), fetchProducts(), fetchForecast(selectedProductId.value, alpha.value)])
 }
 
+// Options for SearchableSelect
+const productOptions = computed(() => {
+  return products.value.map((p) => ({
+    value: p.id,
+    label: p.name,
+    badge: p.sku,
+    statusDot: p.status,
+    searchText: `${p.name} ${p.sku} ${p.category || ''}`,
+  }))
+})
+
 // Close dropdown on outside click
 const closeDropdown = (e) => {
   if (!e.target.closest('#export-dropdown-container')) {
@@ -419,12 +434,12 @@ onUnmounted(() => {
         :class="[
           toastType === 'success' ? 'bg-emerald-900 text-white border-emerald-700' : '',
           toastType === 'error' ? 'bg-rose-900 text-white border-rose-700' : '',
-          toastType === 'info' ? 'bg-[#2C2623] text-white border-[#443C38]' : '',
+          toastType === 'info' ? 'bg-slate-900 text-white border-slate-700' : '',
         ]"
       >
         <CheckCircle2 v-if="toastType === 'success'" class="w-4 h-4 text-emerald-400 shrink-0" />
         <XCircle v-else-if="toastType === 'error'" class="w-4 h-4 text-rose-400 shrink-0" />
-        <Info v-else class="w-4 h-4 text-orange-400 shrink-0" />
+        <Info v-else class="w-4 h-4 text-amber-400 shrink-0" />
         <span>{{ toastMessage }}</span>
       </div>
     </transition>
@@ -432,10 +447,10 @@ onUnmounted(() => {
     <!-- Top Header -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
-        <h1 class="text-2xl sm:text-3xl font-extrabold text-[#2C2623] tracking-tight">
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
           Dashboard & Forecasting
         </h1>
-        <p class="text-xs sm:text-sm text-gray-500 font-medium mt-1">
+        <p class="text-xs sm:text-sm text-slate-500 font-medium mt-1">
           Monitoring persediaan & proyeksi kebutuhan metode SES
         </p>
       </div>
@@ -447,40 +462,40 @@ onUnmounted(() => {
           <button
             type="button"
             @click="isExportDropdownOpen = !isExportDropdownOpen"
-            class="bg-white hover:bg-[#FAF7F2] border border-[#E8E4DC] text-[#2C2623] font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-2xs transition-all active:scale-95"
+            class="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-xs sm:text-sm px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-2xs transition-all active:scale-95"
           >
-            <Download class="w-4 h-4 text-gray-500" />
+            <Download class="w-4 h-4 text-slate-500" />
             <span>Export Laporan</span>
-            <ChevronDown class="w-3.5 h-3.5 text-gray-400 transition-transform" :class="{ 'rotate-180': isExportDropdownOpen }" />
+            <ChevronDown class="w-3.5 h-3.5 text-slate-400 transition-transform" :class="{ 'rotate-180': isExportDropdownOpen }" />
           </button>
 
           <!-- Dropdown Menu -->
           <div
             v-if="isExportDropdownOpen"
-            class="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-[#EFECE6] p-1.5 z-30 animate-in fade-in zoom-in-95 duration-150"
+            class="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-100 p-1.5 z-30 animate-in fade-in zoom-in-95 duration-150"
           >
             <button
               @click="downloadCsvReport"
-              class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-xs font-semibold text-gray-700 hover:text-[#C85A32] hover:bg-[#FDF0EB] rounded-xl transition-colors"
+              class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors"
             >
-              <Download class="w-4 h-4 text-gray-400" />
+              <Download class="w-4 h-4 text-slate-400" />
               <span>Download CSV (Bahan Baku)</span>
             </button>
             <button
               @click="printReport"
-              class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-xs font-semibold text-gray-700 hover:text-[#C85A32] hover:bg-[#FDF0EB] rounded-xl transition-colors"
+              class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors"
             >
-              <Printer class="w-4 h-4 text-gray-400" />
+              <Printer class="w-4 h-4 text-slate-400" />
               <span>Cetak / Print PDF</span>
             </button>
           </div>
         </div>
 
-        <!-- Import Button -->
+        <!-- Import Button (Solid Emerald) -->
         <button
           type="button"
           @click="isImportModalOpen = true"
-          class="bg-[#C85A32] hover:bg-[#B34E2A] text-white font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-sm transition-all active:scale-95"
+          class="bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs sm:text-sm px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-sm transition-all active:scale-95"
         >
           <Upload class="w-4 h-4" />
           <span>Import Data (CSV / Excel)</span>
@@ -491,68 +506,68 @@ onUnmounted(() => {
     <!-- 4 KPI Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <!-- Total Bahan Baku -->
-      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#2C2623] rounded-l-2xl"></div>
-        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
-          <span class="text-xs font-semibold text-gray-600">Total Bahan Baku</span>
-          <Box class="w-4 h-4 text-gray-400" />
+      <div class="bg-white rounded-2xl border border-slate-100 p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-emerald-600 rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-slate-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-slate-600">Total Bahan Baku</span>
+          <Box class="w-4 h-4 text-emerald-600" />
         </div>
         <div class="flex items-baseline justify-between pl-2 mt-1">
-          <span class="text-3xl font-extrabold text-[#2C2623] tracking-tight">
+          <span class="text-3xl font-extrabold text-slate-900 tracking-tight">
             {{ summary.total_products }}
           </span>
-          <span class="text-xs font-bold text-gray-500">
+          <span class="text-xs font-bold text-slate-500">
             {{ formatRupiah(summary.total_valuation) }}
           </span>
         </div>
       </div>
 
       <!-- Status Critical -->
-      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#DC2626] rounded-l-2xl"></div>
-        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
-          <span class="text-xs font-semibold text-gray-600">Status Critical</span>
-          <AlertCircle class="w-4 h-4 text-[#DC2626]" />
+      <div class="bg-white rounded-2xl border border-slate-100 p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-red-500 rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-slate-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-slate-600">Status Critical</span>
+          <AlertCircle class="w-4 h-4 text-red-500" />
         </div>
         <div class="flex items-baseline justify-between pl-2 mt-1">
-          <span class="text-3xl font-extrabold text-[#DC2626] tracking-tight">
+          <span class="text-3xl font-extrabold text-red-600 tracking-tight">
             {{ summary.critical_count }}
           </span>
-          <span class="text-xs font-medium text-gray-400">
+          <span class="text-xs font-medium text-slate-400">
             Stok ≤ Safety Stock
           </span>
         </div>
       </div>
 
       <!-- Status Warning (ROP) -->
-      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#D97706] rounded-l-2xl"></div>
-        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
-          <span class="text-xs font-semibold text-gray-600">Status Warning (ROP)</span>
-          <AlertTriangle class="w-4 h-4 text-[#D97706]" />
+      <div class="bg-white rounded-2xl border border-slate-100 p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-amber-500 rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-slate-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-slate-600">Status Warning (ROP)</span>
+          <AlertTriangle class="w-4 h-4 text-amber-500" />
         </div>
         <div class="flex items-baseline justify-between pl-2 mt-1">
-          <span class="text-3xl font-extrabold text-[#D97706] tracking-tight">
+          <span class="text-3xl font-extrabold text-amber-600 tracking-tight">
             {{ summary.warning_count }}
           </span>
-          <span class="text-xs font-medium text-gray-400">
+          <span class="text-xs font-medium text-slate-400">
             Menyentuh titik ROP
           </span>
         </div>
       </div>
 
       <!-- Status Safe -->
-      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
-        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#16A34A] rounded-l-2xl"></div>
-        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
-          <span class="text-xs font-semibold text-gray-600">Status Safe</span>
-          <ShieldCheck class="w-4 h-4 text-[#16A34A]" />
+      <div class="bg-white rounded-2xl border border-slate-100 p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-emerald-600 rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-slate-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-slate-600">Status Safe</span>
+          <ShieldCheck class="w-4 h-4 text-emerald-600" />
         </div>
         <div class="flex items-baseline justify-between pl-2 mt-1">
-          <span class="text-3xl font-extrabold text-[#16A34A] tracking-tight">
+          <span class="text-3xl font-extrabold text-emerald-600 tracking-tight">
             {{ summary.safe_count }}
           </span>
-          <span class="text-xs font-medium text-gray-400">
+          <span class="text-xs font-medium text-slate-400">
             Di atas batas ROP
           </span>
         </div>
@@ -563,56 +578,52 @@ onUnmounted(() => {
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       
       <!-- Left Column (~65% / 7-8 cols): Chart + Alpha Tuner -->
-      <div class="lg:col-span-8 bg-white rounded-2xl border border-[#EFECE6] p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+      <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
         <!-- Chart Header & Filter -->
         <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pb-3">
           <div>
-            <h2 class="text-base sm:text-lg font-bold text-[#2C2623] tracking-tight">
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
               Proyeksi Permintaan · Actual vs SES Forecast
             </h2>
             <!-- Custom Legend -->
-            <div class="flex items-center gap-5 mt-1.5 text-xs text-gray-600">
+            <div class="flex items-center gap-5 mt-1.5 text-xs text-slate-600">
               <div class="flex items-center gap-2">
-                <span class="w-4 h-0.5 bg-[#2C2623] rounded-full inline-block"></span>
-                <span class="font-medium text-[#2C2623]">Pemakaian Aktual</span>
+                <span class="w-4 h-0.5 bg-slate-900 rounded-full inline-block"></span>
+                <span class="font-medium text-slate-800">Pemakaian Aktual</span>
               </div>
               <div class="flex items-center gap-2">
-                <span class="w-4 border-b-2 border-dashed border-[#C85A32] inline-block"></span>
-                <span class="font-medium text-[#C85A32]">Proyeksi SES</span>
+                <span class="w-4 border-b-2 border-dashed border-emerald-600 inline-block"></span>
+                <span class="font-medium text-emerald-700">Proyeksi SES</span>
               </div>
             </div>
           </div>
 
-          <!-- Product Select Dropdown -->
-          <div class="w-full sm:w-64">
-            <label class="block text-[11px] font-semibold text-gray-400 mb-1">
+          <!-- Product Filter SearchableSelect -->
+          <div class="w-full sm:w-80">
+            <label class="block text-[11px] font-semibold text-slate-400 mb-1">
               Filter Produk
             </label>
-            <div class="relative">
-              <select
-                v-model="selectedProductId"
-                @change="onProductChange"
-                class="w-full appearance-none bg-[#FAF7F2] border border-[#E8E4DC] hover:border-[#C85A32] text-[#2C2623] text-xs font-semibold rounded-xl px-3 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-[#C85A32]/20 transition-colors cursor-pointer"
-              >
-                <option v-for="p in products" :key="p.id" :value="p.id">
-                  {{ p.name }} ({{ p.sku }})
-                </option>
-              </select>
-              <ChevronDown class="w-4 h-4 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+            <SearchableSelect
+              v-model="selectedProductId"
+              :options="productOptions"
+              placeholder="Pilih Bahan Baku..."
+              search-placeholder="Cari nama bahan atau SKU..."
+              empty-text="Bahan baku tidak ditemukan"
+              @change="onProductChange"
+            />
           </div>
         </div>
 
         <!-- Precision Alpha (α) Tuner Box -->
-        <div class="bg-[#FAF7F2] border border-[#EFECE6] rounded-2xl p-4 my-3">
+        <div class="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-4 my-3">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <!-- Left: Title & Alpha Pill -->
             <div class="flex items-center gap-2.5">
-              <SlidersHorizontal class="w-4 h-4 text-[#C85A32]" />
-              <span class="text-xs sm:text-sm font-bold text-[#2C2623]">
+              <SlidersHorizontal class="w-4 h-4 text-emerald-600" />
+              <span class="text-xs sm:text-sm font-bold text-slate-800">
                 Precision Alpha (α) Tuner
               </span>
-              <span class="bg-white border border-[#E8E4DC] text-[#2C2623] font-mono font-bold text-xs px-2.5 py-0.5 rounded-lg shadow-2xs">
+              <span class="bg-white border border-slate-200 text-emerald-700 font-mono font-bold text-xs px-2.5 py-0.5 rounded-lg shadow-2xs">
                 α = {{ Number(alpha).toFixed(2) }}
               </span>
             </div>
@@ -623,21 +634,21 @@ onUnmounted(() => {
               <span
                 class="text-[11px] sm:text-xs font-bold px-3 py-1 rounded-full border flex items-center gap-1.5"
                 :class="[
-                  forecastData.mape < 10 ? 'bg-[#E6F7F0] text-emerald-800 border-emerald-200' : '',
-                  forecastData.mape >= 10 && forecastData.mape <= 20 ? 'bg-[#EFF6FF] text-blue-800 border-blue-200' : '',
-                  forecastData.mape > 20 && forecastData.mape <= 50 ? 'bg-[#FFFBEB] text-amber-800 border-amber-200' : '',
-                  forecastData.mape > 50 ? 'bg-[#FEF2F2] text-rose-800 border-rose-200' : '',
+                  forecastData.mape < 10 ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : '',
+                  forecastData.mape >= 10 && forecastData.mape <= 20 ? 'bg-blue-50 text-blue-700 border-blue-200/80' : '',
+                  forecastData.mape > 20 && forecastData.mape <= 50 ? 'bg-amber-50 text-amber-700 border-amber-200/80' : '',
+                  forecastData.mape > 50 ? 'bg-rose-50 text-rose-700 border-rose-200/80' : '',
                 ]"
               >
                 MAPE {{ forecastData.mape }}% · {{ forecastData.mape_category }}
               </span>
 
-              <!-- Auto-Best Alpha Button -->
+              <!-- Auto-Best Alpha Button (Dark Slate) -->
               <button
                 type="button"
                 @click="runAutoBestAlpha"
                 :disabled="isOptimizingAlpha"
-                class="bg-[#242220] hover:bg-[#383431] disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition-all active:scale-95 shadow-2xs cursor-pointer"
+                class="bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition-all active:scale-95 shadow-2xs cursor-pointer"
               >
                 <Sparkles class="w-3.5 h-3.5 text-amber-300" :class="{ 'animate-spin': isOptimizingAlpha }" />
                 <span>{{ isOptimizingAlpha ? 'Mengoptimalkan...' : 'Auto-Best α' }}</span>
@@ -658,7 +669,7 @@ onUnmounted(() => {
               class="alpha-slider w-full h-2 rounded-full cursor-pointer appearance-none outline-none"
             />
             <!-- Ticks -->
-            <div class="flex justify-between text-[10px] font-mono text-gray-400 mt-2 px-0.5">
+            <div class="flex justify-between text-[10px] font-mono text-slate-400 mt-2 px-0.5">
               <span>0.05</span>
               <span>0.20</span>
               <span>0.35</span>
@@ -673,8 +684,8 @@ onUnmounted(() => {
         <!-- ApexCharts -->
         <div class="mt-2 relative min-h-[290px]">
           <div v-if="isChartLoading" class="absolute inset-0 bg-white/60 backdrop-blur-2xs flex items-center justify-center z-10">
-            <div class="flex items-center gap-2 text-xs font-semibold text-gray-500">
-              <div class="w-4 h-4 border-2 border-[#C85A32] border-t-transparent rounded-full animate-spin"></div>
+            <div class="flex items-center gap-2 text-xs font-semibold text-slate-500">
+              <div class="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
               <span>Menghitung proyeksi...</span>
             </div>
           </div>
@@ -688,19 +699,19 @@ onUnmounted(() => {
       </div>
 
       <!-- Right Column (~35% / 4-5 cols): Selected Product Details -->
-      <div class="lg:col-span-4 bg-white rounded-2xl border border-[#EFECE6] p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+      <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
         <div>
           <!-- Header: SKU & Status Badge -->
           <div class="flex items-center justify-between">
-            <span class="text-xs font-mono font-bold text-gray-400 tracking-wider">
+            <span class="text-xs font-mono font-bold text-slate-400 tracking-wider">
               {{ product.sku }}
             </span>
             <span
               class="text-xs font-bold px-2.5 py-0.5 rounded-full capitalize"
               :class="[
-                product.status === 'critical' ? 'bg-[#FEE2E2] text-[#DC2626]' : '',
-                product.status === 'warning' ? 'bg-[#FEF3C7] text-[#D97706]' : '',
-                product.status === 'safe' ? 'bg-[#DCFCE7] text-[#16A34A]' : '',
+                product.status === 'critical' ? 'bg-rose-50 text-rose-600 border border-rose-200' : '',
+                product.status === 'warning' ? 'bg-amber-50 text-amber-600 border border-amber-200' : '',
+                product.status === 'safe' ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : '',
               ]"
             >
               {{ product.status }}
@@ -708,18 +719,18 @@ onUnmounted(() => {
           </div>
 
           <!-- Product Name & Lead Time -->
-          <h3 class="text-base sm:text-lg font-bold text-[#2C2623] mt-2 line-clamp-1" :title="product.name">
+          <h3 class="text-base sm:text-lg font-bold text-slate-900 mt-2 line-clamp-1" :title="product.name">
             {{ product.name }}
           </h3>
-          <p class="text-xs text-gray-500 font-medium mt-0.5">
-            Lead time <span class="font-bold text-gray-800">{{ product.lead_time_days }} hari</span>
+          <p class="text-xs text-slate-500 font-medium mt-0.5">
+            Lead time <span class="font-bold text-slate-800">{{ product.lead_time_days }} hari</span>
           </p>
 
           <!-- Penggaris Ambang Stok -->
-          <div class="mt-5 pt-4 border-t border-gray-100">
+          <div class="mt-5 pt-4 border-t border-slate-100">
             <div class="flex items-center justify-between text-xs mb-4">
-              <span class="font-bold text-gray-800">Penggaris Ambang Stok</span>
-              <span class="font-bold text-gray-800">
+              <span class="font-bold text-slate-800">Penggaris Ambang Stok</span>
+              <span class="font-bold text-slate-800">
                 Posisi: {{ product.current_stock }} {{ product.unit }}
               </span>
             </div>
@@ -731,14 +742,14 @@ onUnmounted(() => {
                 class="absolute -top-1 flex flex-col items-center pointer-events-none transition-all duration-300 z-10"
                 :style="{ left: `${pinPositionPercent}%`, transform: 'translateX(-50%)' }"
               >
-                <span class="text-[10px] font-extrabold text-[#2C2623] leading-none mb-0.5">
+                <span class="text-[10px] font-extrabold text-slate-900 leading-none mb-0.5">
                   {{ product.current_stock }}
                 </span>
-                <div class="w-1 h-5 bg-[#2C2623] rounded-full shadow-2xs"></div>
+                <div class="w-1 h-5 bg-slate-900 rounded-full shadow-2xs"></div>
               </div>
 
               <!-- Bar Segments -->
-              <div class="w-full h-3 rounded-full overflow-hidden flex bg-gray-100 shadow-inner">
+              <div class="w-full h-3 rounded-full overflow-hidden flex bg-slate-100 shadow-inner">
                 <!-- Critical Segment (Red/Pink) -->
                 <div
                   class="bg-[#FCA5A5] h-full transition-all duration-300"
@@ -751,9 +762,9 @@ onUnmounted(() => {
                   :style="{ width: `${ropWidthPercent}%` }"
                   title="Zona Warning (Stok <= ROP)"
                 ></div>
-                <!-- Safe Segment (Green) -->
+                <!-- Safe Segment (Green/Mint) -->
                 <div
-                  class="bg-[#86EFAC] h-full transition-all duration-300 flex-1"
+                  class="bg-[#A7F3D0] h-full transition-all duration-300 flex-1"
                   title="Zona Safe (Stok > ROP)"
                 ></div>
               </div>
@@ -761,21 +772,21 @@ onUnmounted(() => {
 
             <!-- 3 Mini Range Boxes Below Ruler -->
             <div class="grid grid-cols-3 gap-2 mt-3">
-              <div class="bg-[#FEF2F2] border border-[#FEE2E2] rounded-xl p-2 text-center">
-                <span class="block text-[10px] font-semibold text-[#DC2626]">Critical</span>
-                <span class="block text-xs font-extrabold text-[#DC2626] mt-0.5">
+              <div class="bg-rose-50/80 border border-rose-100 rounded-xl p-2 text-center">
+                <span class="block text-[10px] font-semibold text-rose-600">Critical</span>
+                <span class="block text-xs font-extrabold text-rose-600 mt-0.5">
                   0-{{ product.safety_stock }}
                 </span>
               </div>
-              <div class="bg-[#FFFBEB] border border-[#FEF3C7] rounded-xl p-2 text-center">
-                <span class="block text-[10px] font-semibold text-[#D97706]">ROP</span>
-                <span class="block text-xs font-extrabold text-[#D97706] mt-0.5">
+              <div class="bg-amber-50/80 border border-amber-100 rounded-xl p-2 text-center">
+                <span class="block text-[10px] font-semibold text-amber-600">ROP</span>
+                <span class="block text-xs font-extrabold text-amber-600 mt-0.5">
                   ≤ {{ product.reorder_point }}
                 </span>
               </div>
-              <div class="bg-[#F0FDF4] border border-[#DCFCE7] rounded-xl p-2 text-center">
-                <span class="block text-[10px] font-semibold text-[#16A34A]">Safe</span>
-                <span class="block text-xs font-extrabold text-[#16A34A] mt-0.5">
+              <div class="bg-emerald-50/80 border border-emerald-100 rounded-xl p-2 text-center">
+                <span class="block text-[10px] font-semibold text-emerald-600">Safe</span>
+                <span class="block text-xs font-extrabold text-emerald-600 mt-0.5">
                   > {{ product.reorder_point }}
                 </span>
               </div>
@@ -783,38 +794,38 @@ onUnmounted(() => {
           </div>
 
           <!-- Metrics Table List -->
-          <div class="mt-5 pt-4 border-t border-gray-100 space-y-3 text-xs sm:text-sm">
-            <div class="flex items-center justify-between text-gray-600">
+          <div class="mt-5 pt-4 border-t border-slate-100 space-y-3 text-xs sm:text-sm">
+            <div class="flex items-center justify-between text-slate-600">
               <span class="font-medium">Stok Saat Ini</span>
-              <span class="font-extrabold text-[#2C2623]">
+              <span class="font-extrabold text-slate-900">
                 {{ product.current_stock }} {{ product.unit }}
               </span>
             </div>
 
             <div class="flex items-center justify-between">
-              <span class="font-medium text-gray-600">Prediksi Bulan Depan (F t+1)</span>
-              <span class="font-extrabold text-[#C85A32] text-sm sm:text-base">
+              <span class="font-medium text-slate-600">Prediksi Bulan Depan (F t+1)</span>
+              <span class="text-emerald-600 font-semibold text-sm sm:text-base">
                 {{ formatNumber(forecastData.next_forecast_qty) }} {{ product.unit }}
               </span>
             </div>
 
-            <div class="flex items-center justify-between text-gray-600">
+            <div class="flex items-center justify-between text-slate-600">
               <span class="font-medium">Safety Stock (SS)</span>
-              <span class="font-bold text-[#2C2623]">
+              <span class="font-bold text-slate-900">
                 {{ product.safety_stock }} {{ product.unit }}
               </span>
             </div>
 
-            <div class="flex items-center justify-between text-gray-600">
+            <div class="flex items-center justify-between text-slate-600">
               <span class="font-medium">Reorder Point (ROP)</span>
-              <span class="font-bold text-[#2C2623]">
+              <span class="font-bold text-slate-900">
                 {{ product.reorder_point }} {{ product.unit }}
               </span>
             </div>
 
-            <div class="flex items-center justify-between text-gray-600">
+            <div class="flex items-center justify-between text-slate-600">
               <span class="font-medium">Akurasi MAPE</span>
-              <span class="font-extrabold text-[#2C2623]">
+              <span class="font-extrabold text-slate-900">
                 {{ forecastData.mape }}%
               </span>
             </div>
@@ -824,10 +835,10 @@ onUnmounted(() => {
         <!-- Alert Box (Critical / Warning Notification) -->
         <div
           v-if="product.status === 'critical' || product.status === 'warning'"
-          class="bg-[#FEF2F2] border border-[#FEE2E2] rounded-2xl p-4 mt-5 space-y-2.5"
+          class="bg-rose-50/80 border border-rose-100 rounded-2xl p-4 mt-5 space-y-2.5"
         >
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="bg-[#1E1B18] text-white text-[10px] font-bold px-2.5 py-1 rounded-md">
+            <span class="bg-slate-900 text-white text-[10px] font-bold px-2.5 py-1 rounded-md">
               Auto-Added to Pipeline
             </span>
             <span class="bg-white border border-rose-200 text-rose-600 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1">
@@ -849,19 +860,19 @@ onUnmounted(() => {
     </div>
 
     <!-- Bottom Section: Restock Pipeline Sneak Peek -->
-    <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 sm:p-6 shadow-2xs">
+    <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4">
         <div>
-          <h2 class="text-base sm:text-lg font-bold text-[#2C2623] tracking-tight">
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
             Restock Pipeline Sneak Peek
           </h2>
-          <p class="text-xs text-gray-500 font-medium mt-0.5">
+          <p class="text-xs text-slate-500 font-medium mt-0.5">
             Tiket batch pengadaan aktif lintas tahap To Order, Purchased, dan Received
           </p>
         </div>
         <router-link
           to="/restock-pipeline"
-          class="bg-white hover:bg-[#FAF7F2] border border-[#E8E4DC] text-[#2C2623] font-semibold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5 transition-all self-start sm:self-auto shadow-2xs hover:text-[#C85A32]"
+          class="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 hover:text-emerald-700 font-medium text-xs px-4 py-2 rounded-xl flex items-center gap-1.5 transition-all self-start sm:self-auto shadow-2xs"
         >
           <span>Buka Papan Kanban</span>
           <ArrowRight class="w-3.5 h-3.5" />
@@ -871,11 +882,11 @@ onUnmounted(() => {
       <!-- 3 Columns Kanban Sneak Peek -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
         <!-- To Order Column -->
-        <div class="bg-[#F7F5F0] rounded-2xl p-3.5 border border-[#EFECE6] flex flex-col justify-between">
+        <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between pb-3 px-1">
-              <span class="text-xs font-bold text-gray-800">To Order</span>
-              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-gray-700 shadow-2xs">
+              <span class="text-xs font-bold text-slate-800">To Order</span>
+              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-slate-700 shadow-2xs">
                 {{ summary.restock_sneak_peek?.to_order?.count || 0 }}
               </span>
             </div>
@@ -885,28 +896,28 @@ onUnmounted(() => {
               <div
                 v-for="item in summary.restock_sneak_peek?.to_order?.items || []"
                 :key="item.id"
-                class="bg-white rounded-xl p-3.5 shadow-2xs border border-white space-y-2"
+                class="bg-white rounded-xl p-3.5 shadow-2xs border border-slate-200/60 space-y-2"
               >
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-mono font-medium text-gray-400">
+                  <span class="text-xs font-mono font-medium text-slate-400">
                     {{ item.sku }}
                   </span>
-                  <span class="bg-[#FEE2E2] text-[#DC2626] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                  <span class="bg-rose-50 border border-rose-100 text-rose-600 text-[10px] font-bold px-2 py-0.5 rounded-full">
                     {{ item.badge_label || 'Critical • Alert Sent' }}
                   </span>
                 </div>
-                <h4 class="text-xs sm:text-sm font-bold text-[#2C2623] truncate" :title="item.name">
+                <h4 class="text-xs sm:text-sm font-bold text-slate-900 truncate" :title="item.name">
                   {{ item.name }}
                 </h4>
                 <div class="flex items-center justify-between pt-1 text-xs">
-                  <span class="font-bold text-gray-700">{{ item.qty }} {{ item.unit }}</span>
-                  <span class="font-extrabold text-[#2C2623]">{{ formatRupiah(item.price_est) }}</span>
+                  <span class="font-medium text-emerald-600">{{ item.qty }} {{ item.unit }}</span>
+                  <span class="font-bold text-slate-900">{{ formatRupiah(item.price_est) }}</span>
                 </div>
               </div>
 
               <div
                 v-if="!summary.restock_sneak_peek?.to_order?.items?.length"
-                class="bg-white/60 border border-dashed border-gray-200 rounded-xl p-4 text-center text-xs text-gray-400"
+                class="bg-white/60 border border-dashed border-slate-200 rounded-xl p-4 text-center text-xs text-slate-400"
               >
                 Tidak ada tiket To Order saat ini.
               </div>
@@ -915,11 +926,11 @@ onUnmounted(() => {
         </div>
 
         <!-- Purchased Column -->
-        <div class="bg-[#F7F5F0] rounded-2xl p-3.5 border border-[#EFECE6] flex flex-col justify-between">
+        <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between pb-3 px-1">
-              <span class="text-xs font-bold text-gray-800">Purchased</span>
-              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-gray-700 shadow-2xs">
+              <span class="text-xs font-bold text-slate-800">Purchased</span>
+              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-slate-700 shadow-2xs">
                 {{ summary.restock_sneak_peek?.purchased?.count || 0 }}
               </span>
             </div>
@@ -929,28 +940,28 @@ onUnmounted(() => {
               <div
                 v-for="item in summary.restock_sneak_peek?.purchased?.items || []"
                 :key="item.id"
-                class="bg-white rounded-xl p-3.5 shadow-2xs border border-white space-y-2"
+                class="bg-white rounded-xl p-3.5 shadow-2xs border border-slate-200/60 space-y-2"
               >
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-mono font-medium text-gray-400">
+                  <span class="text-xs font-mono font-medium text-slate-400">
                     {{ item.sku }}
                   </span>
-                  <span class="bg-[#FEF3C7] text-[#D97706] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                  <span class="bg-amber-50 border border-amber-100 text-amber-600 text-[10px] font-bold px-2 py-0.5 rounded-full">
                     {{ item.badge_label || 'Auto-ROP' }}
                   </span>
                 </div>
-                <h4 class="text-xs sm:text-sm font-bold text-[#2C2623] truncate" :title="item.name">
+                <h4 class="text-xs sm:text-sm font-bold text-slate-900 truncate" :title="item.name">
                   {{ item.name }}
                 </h4>
                 <div class="flex items-center justify-between pt-1 text-xs">
-                  <span class="font-bold text-gray-700">{{ item.qty }} {{ item.unit }}</span>
-                  <span class="font-extrabold text-[#2C2623]">{{ formatRupiah(item.price_est) }}</span>
+                  <span class="font-medium text-emerald-600">{{ item.qty }} {{ item.unit }}</span>
+                  <span class="font-bold text-slate-900">{{ formatRupiah(item.price_est) }}</span>
                 </div>
               </div>
 
               <div
                 v-if="!summary.restock_sneak_peek?.purchased?.items?.length"
-                class="bg-white/60 border border-dashed border-gray-200 rounded-xl p-4 text-center text-xs text-gray-400"
+                class="bg-white/60 border border-dashed border-slate-200 rounded-xl p-4 text-center text-xs text-slate-400"
               >
                 Tidak ada tiket Purchased saat ini.
               </div>
@@ -959,11 +970,11 @@ onUnmounted(() => {
         </div>
 
         <!-- Received Column -->
-        <div class="bg-[#F7F5F0] rounded-2xl p-3.5 border border-[#EFECE6] flex flex-col justify-between">
+        <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between pb-3 px-1">
-              <span class="text-xs font-bold text-gray-800">Received</span>
-              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-gray-700 shadow-2xs">
+              <span class="text-xs font-bold text-slate-800">Received</span>
+              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-slate-700 shadow-2xs">
                 {{ summary.restock_sneak_peek?.received?.count || 0 }}
               </span>
             </div>
@@ -972,31 +983,31 @@ onUnmounted(() => {
             <div
               v-for="item in summary.restock_sneak_peek?.received?.items || []"
               :key="item.id"
-              class="bg-white rounded-xl p-3.5 shadow-2xs border border-white space-y-2 mb-2.5"
+              class="bg-white rounded-xl p-3.5 shadow-2xs border border-slate-200/60 space-y-2 mb-2.5"
             >
               <div class="flex items-center justify-between">
-                <span class="text-xs font-mono font-medium text-gray-400">
+                <span class="text-xs font-mono font-medium text-slate-400">
                   {{ item.sku }}
                 </span>
                 <span
                   class="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                  :class="item.badge_label === 'Order Manual' ? 'bg-gray-100 text-gray-600' : 'bg-[#FEF3C7] text-[#D97706]'"
+                  :class="item.badge_label === 'Order Manual' ? 'bg-slate-100 text-slate-600 border border-slate-200' : 'bg-amber-50 border border-amber-100 text-amber-600'"
                 >
                   {{ item.badge_label || 'Auto-ROP' }}
                 </span>
               </div>
-              <h4 class="text-xs sm:text-sm font-bold text-[#2C2623] truncate" :title="item.name">
+              <h4 class="text-xs sm:text-sm font-bold text-slate-900 truncate" :title="item.name">
                 {{ item.name }}
               </h4>
               <div class="flex items-center justify-between pt-1 text-xs">
-                <span class="font-bold text-gray-700">{{ item.qty }} {{ item.unit }}</span>
-                <span class="font-extrabold text-[#2C2623]">{{ formatRupiah(item.price_est) }}</span>
+                <span class="font-medium text-emerald-600">{{ item.qty }} {{ item.unit }}</span>
+                <span class="font-bold text-slate-900">{{ formatRupiah(item.price_est) }}</span>
               </div>
             </div>
 
             <div
               v-if="!summary.restock_sneak_peek?.received?.items?.length"
-              class="bg-white/60 border border-dashed border-gray-200 rounded-xl p-4 text-center text-xs text-gray-400"
+              class="bg-white/60 border border-dashed border-slate-200 rounded-xl p-4 text-center text-xs text-slate-400"
             >
               Tidak ada tiket Received saat ini.
             </div>
@@ -1015,14 +1026,14 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* Custom Range Slider for Precision Alpha Tuner */
+/* Custom Range Slider for Precision Alpha Tuner (Emerald) */
 .alpha-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #C85A32;
+  background: #059669;
   border: 3px solid #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   cursor: pointer;
@@ -1031,14 +1042,14 @@ onUnmounted(() => {
 
 .alpha-slider::-webkit-slider-thumb:hover {
   transform: scale(1.15);
-  background: #B34E2A;
+  background: #047857;
 }
 
 .alpha-slider::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #C85A32;
+  background: #059669;
   border: 3px solid #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   cursor: pointer;
@@ -1047,7 +1058,7 @@ onUnmounted(() => {
 
 .alpha-slider::-moz-range-thumb:hover {
   transform: scale(1.15);
-  background: #B34E2A;
+  background: #047857;
 }
 
 @media print {

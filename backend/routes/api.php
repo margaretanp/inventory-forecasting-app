@@ -14,12 +14,17 @@ Route::prefix('inventory')->group(function () {
     Route::get('/products/{product}/forecast', [InventoryController::class, 'showForecast']);
     Route::post('/movements', [InventoryController::class, 'storeMovement']);
     Route::post('/import', [InventoryController::class, 'importCsv']);
+    Route::post('/import/preview', [InventoryController::class, 'previewImport']);
 });
 
 // Public Auth Routes
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
 Route::post('/reset-password', [AuthController::class, 'resetPassword']);
+
+// Direct Import Routes for convenience
+Route::post('/import/preview', [InventoryController::class, 'previewImport']);
+Route::post('/import', [InventoryController::class, 'importCsv']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
@@ -43,4 +48,5 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/dashboard/forecast/auto-alpha', [DashboardController::class, 'autoAlpha']);
     Route::get('/dashboard/export', [DashboardController::class, 'export']);
     Route::post('/dashboard/import', [InventoryController::class, 'importCsv']);
+    Route::post('/dashboard/import/preview', [InventoryController::class, 'previewImport']);
 });
