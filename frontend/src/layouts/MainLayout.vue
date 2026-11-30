@@ -1,20 +1,66 @@
 <script setup>
 import { ref, watch, onMounted } from 'vue';
-import { useRouter, useRoute } from 'vue-router';
+import { useRouter, useRoute, RouterLink, RouterView } from 'vue-router';
 import api from '../api/axios';
+import {
+  Coffee,
+  LayoutDashboard,
+  Layers,
+  Box,
+  Truck,
+  ArrowRightLeft,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Sliders,
+  LogOut,
+  ChevronDown
+} from 'lucide-vue-next';
 
 const router = useRouter();
 const route = useRoute();
 const isMasterOpen = ref(false);
+const isMovementsOpen = ref(false);
 const isLoggingOut = ref(false);
+const userEmail = ref('admin@sweetbrew.com');
+const toOrderCount = ref(2);
 
 const checkRoute = () => {
   if (route.path.startsWith('/master')) {
     isMasterOpen.value = true;
   }
+  if (route.path.startsWith('/stock-movements')) {
+    isMovementsOpen.value = true;
+  }
 };
 
-onMounted(checkRoute);
+const fetchBadgeAndUser = async () => {
+  // Load user from localStorage or API
+  try {
+    const savedUser = localStorage.getItem('user');
+    if (savedUser) {
+      const parsed = JSON.parse(savedUser);
+      if (parsed.email) userEmail.value = parsed.email;
+    }
+  } catch (e) {
+    console.warn(e);
+  }
+
+  // Load restock badge count
+  try {
+    const res = await api.get('/dashboard/summary');
+    if (res.data?.data?.to_order_count !== undefined) {
+      toOrderCount.value = res.data.data.to_order_count;
+    }
+  } catch (e) {
+    console.warn('Gagal memuat badge restock', e);
+  }
+};
+
+onMounted(() => {
+  checkRoute();
+  fetchBadgeAndUser();
+});
+
 watch(() => route.path, checkRoute);
 
 const handleLogout = async () => {
@@ -31,77 +77,155 @@ const handleLogout = async () => {
 </script>
 
 <template>
-  <div class="flex h-screen bg-slate-50 overflow-hidden font-sans">
-    <!-- Sidebar Terang -->
-    <aside class="w-64 bg-white border-r border-slate-200 flex flex-col justify-between p-4">
-      <div>
-        <div class="px-3 py-2 mb-6">
-          <h1 class="text-xl font-bold text-amber-800 tracking-tight flex items-center gap-2">
-            <span>☕ SweetBrew</span>
-          </h1>
-          <p class="text-xs text-slate-500 mt-0.5">Inventory & Forecasting</p>
+  <div class="flex h-screen bg-[#F7F5F0] overflow-hidden font-sans text-[#2C2623]">
+    <!-- Sidebar Putih Bersih -->
+    <aside class="w-64 bg-white border-r border-[#EAE6DF] flex flex-col justify-between shrink-0 select-none">
+      <div class="p-4 overflow-y-auto">
+        <!-- Logo SweetBrew -->
+        <div class="flex items-center gap-3 px-2 py-3 mb-5">
+          <div class="w-10 h-10 rounded-xl bg-[#C85A32] text-white flex items-center justify-center shadow-sm shrink-0">
+            <Coffee class="w-5 h-5 text-white" :stroke-width="2.2" />
+          </div>
+          <div>
+            <h1 class="font-bold text-lg text-[#2C2623] tracking-tight leading-none">SweetBrew</h1>
+            <p class="text-[11px] text-[#8C827A] mt-1 font-medium">Inventory & Forecasting</p>
+          </div>
         </div>
 
-        <nav class="space-y-1 text-sm font-medium">
-          <router-link
+        <!-- Menu Navigation -->
+        <nav class="space-y-1.5 text-sm font-medium">
+          <!-- 1. Dashboard & Forecasting -->
+          <RouterLink
             to="/dashboard"
-            class="block px-3 py-2.5 rounded-lg text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition"
-            active-class="bg-amber-100 text-amber-900 font-semibold"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
+            active-class="bg-[#FDF0EB] text-[#C85A32] font-bold shadow-2xs"
           >
-            Dashboard & Forecasting
-          </router-link>
+            <LayoutDashboard class="w-4 h-4 shrink-0" :stroke-width="2" />
+            <span>Dashboard & Forecasting</span>
+          </RouterLink>
 
-          <!-- Accordion Master Data -->
+          <!-- 2. Master Data (Accordion) -->
           <div>
             <button
+              type="button"
               @click="isMasterOpen = !isMasterOpen"
-              class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition text-left"
-              :class="{ 'text-amber-900 font-semibold bg-amber-50/60': route.path.startsWith('/master') }"
+              class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition text-left text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
+              :class="{ 'text-[#C85A32] font-semibold bg-[#FDF0EB]/60': route.path.startsWith('/master') }"
             >
-              <span>Master Data</span>
-              <span class="text-xs transition-transform duration-200" :class="{ 'rotate-180': isMasterOpen }">▼</span>
+              <div class="flex items-center gap-3">
+                <Layers class="w-4 h-4 shrink-0" :stroke-width="2" />
+                <span>Master Data</span>
+              </div>
+              <ChevronDown
+                class="w-3.5 h-3.5 text-[#8C827A] transition-transform duration-200"
+                :class="{ 'rotate-180': isMasterOpen }"
+              />
             </button>
-            <div v-show="isMasterOpen" class="pl-4 mt-1 space-y-1">
-              <router-link
+            <div v-show="isMasterOpen" class="pl-8 pr-1 mt-1 space-y-1">
+              <RouterLink
                 to="/master/products"
-                class="block px-3 py-2 rounded-lg text-slate-600 hover:bg-amber-50 hover:text-amber-800 transition"
-                active-class="bg-amber-100 text-amber-900 font-semibold"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
+                active-class="bg-[#FDF0EB] text-[#C85A32] font-bold"
               >
-                Bahan Baku
-              </router-link>
-              <router-link
+                <Box class="w-3.5 h-3.5 shrink-0" />
+                <span>Bahan Baku</span>
+              </RouterLink>
+              <RouterLink
                 to="/master/suppliers"
-                class="block px-3 py-2 rounded-lg text-slate-600 hover:bg-amber-50 hover:text-amber-800 transition"
-                active-class="bg-amber-100 text-amber-900 font-semibold"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
+                active-class="bg-[#FDF0EB] text-[#C85A32] font-bold"
               >
-                Supplier
-              </router-link>
+                <Truck class="w-3.5 h-3.5 shrink-0" />
+                <span>Supplier</span>
+              </RouterLink>
             </div>
           </div>
 
+          <!-- 3. Mutasi Stok (Accordion) -->
+          <div>
+            <button
+              type="button"
+              @click="isMovementsOpen = !isMovementsOpen"
+              class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition text-left text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
+              :class="{ 'text-[#C85A32] font-semibold bg-[#FDF0EB]/60': route.path.startsWith('/stock-movements') }"
+            >
+              <div class="flex items-center gap-3">
+                <ArrowRightLeft class="w-4 h-4 shrink-0" :stroke-width="2" />
+                <span>Mutasi Stok</span>
+              </div>
+              <ChevronDown
+                class="w-3.5 h-3.5 text-[#8C827A] transition-transform duration-200"
+                :class="{ 'rotate-180': isMovementsOpen }"
+              />
+            </button>
+            <div v-show="isMovementsOpen" class="pl-8 pr-1 mt-1 space-y-1">
+              <RouterLink
+                to="/stock-movements?type=out"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
+                :class="{ 'bg-[#FDF0EB] text-[#C85A32] font-bold': route.path === '/stock-movements' && route.query.type === 'out' }"
+              >
+                <ArrowUpRight class="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <span>Pemakaian (Stok Keluar)</span>
+              </RouterLink>
+              <RouterLink
+                to="/stock-movements?type=in"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#6B615B] hover:bg-[#FDF0EB] hover:text-[#C85A32] transition"
+                :class="{ 'bg-[#FDF0EB] text-[#C85A32] font-bold': route.path === '/stock-movements' && route.query.type === 'in' }"
+              >
+                <ArrowDownLeft class="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Pembelian (Stok Masuk)</span>
+              </RouterLink>
+            </div>
+          </div>
+
+          <!-- 4. Restock Pipeline with Dynamic Badge -->
           <RouterLink
-            to="/stock-movements"
-            class="block px-3 py-2.5 rounded-lg text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition"
-            active-class="bg-amber-100 text-amber-900 font-semibold"
+            to="/restock-pipeline"
+            class="flex items-center justify-between px-3 py-2.5 rounded-xl transition text-[#5C534E] hover:bg-[#FDF0EB] hover:text-[#C85A32]"
+            active-class="bg-[#FDF0EB] text-[#C85A32] font-bold shadow-2xs"
           >
-            Mutasi Stok
+            <div class="flex items-center gap-3">
+              <Sliders class="w-4 h-4 shrink-0" :stroke-width="2" />
+              <span>Restock Pipeline</span>
+            </div>
+            <span
+              v-if="toOrderCount > 0"
+              class="w-5 h-5 rounded-full bg-[#C85A32] text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow-xs"
+            >
+              {{ toOrderCount }}
+            </span>
           </RouterLink>
-          <a href="#" class="block px-3 py-2.5 rounded-lg text-slate-700 hover:bg-amber-50 hover:text-amber-800 transition">Restock Pipeline</a>
         </nav>
       </div>
 
-      <button
-        @click="handleLogout"
-        :disabled="isLoggingOut"
-        class="w-full px-3 py-2.5 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition"
-      >
-        {{ isLoggingOut ? 'Keluar...' : 'Logout' }}
-      </button>
+      <!-- Footer User & Logout -->
+      <div class="p-3 border-t border-[#EAE6DF] bg-white flex items-center justify-between gap-2">
+        <div class="overflow-hidden pr-1">
+          <p class="text-xs font-bold text-[#2C2623] truncate max-w-[130px]" :title="userEmail">
+            {{ userEmail }}
+          </p>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+            <span class="text-[10px] text-[#8C827A] font-medium">Akun Aktif</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          @click="handleLogout"
+          :disabled="isLoggingOut"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#6B615B] hover:text-rose-600 border border-[#DDD6CC] hover:border-rose-200 hover:bg-rose-50/50 rounded-lg transition shrink-0"
+          title="Keluar dari Akun"
+        >
+          <LogOut class="w-3.5 h-3.5" />
+          <span>{{ isLoggingOut ? '...' : 'Keluar' }}</span>
+        </button>
+      </div>
     </aside>
 
-    <!-- Konten Utama -->
+    <!-- Konten Utama Halaman -->
     <main class="flex-1 overflow-y-auto p-6 md:p-8">
-      <router-view />
+      <RouterView />
     </main>
   </div>
 </template>

@@ -1,8 +1,10 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\RestockOrderController;
 use App\Http\Controllers\Api\StockMovementController;
 use App\Http\Controllers\Api\SupplierController;
 use Illuminate\Support\Facades\Route;
@@ -30,4 +32,15 @@ Route::middleware('auth:sanctum')->group(function () {
     // Stock Movement Routes
     Route::get('/stock-movements', [StockMovementController::class, 'index']);
     Route::post('/stock-movements', [StockMovementController::class, 'store']);
+
+    // Restock Pipeline / Orders Routes
+    Route::patch('restock-orders/{restockOrder}/status', [RestockOrderController::class, 'updateStatus']);
+    Route::apiResource('restock-orders', RestockOrderController::class);
+
+    // Dashboard & Forecasting Analytics Routes
+    Route::get('/dashboard/summary', [DashboardController::class, 'summary']);
+    Route::get('/dashboard/forecast', [DashboardController::class, 'forecast']);
+    Route::post('/dashboard/forecast/auto-alpha', [DashboardController::class, 'autoAlpha']);
+    Route::get('/dashboard/export', [DashboardController::class, 'export']);
+    Route::post('/dashboard/import', [InventoryController::class, 'importCsv']);
 });

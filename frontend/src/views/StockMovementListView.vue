@@ -1,5 +1,6 @@
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../api/axios';
 import {
   Search,
@@ -31,12 +32,28 @@ const pagination = ref({
 const isLoading = ref(false);
 
 // Filters
+const route = useRoute();
 const searchQuery = ref('');
 const selectedProductId = ref('');
 const selectedType = ref('');
 const startDate = ref('');
 const endDate = ref('');
 let searchTimeout = null;
+
+const syncTypeFromRoute = () => {
+  if (route.query.type === 'in' || route.query.type === 'out') {
+    selectedType.value = route.query.type;
+  }
+};
+
+watch(() => route.query.type, (newType) => {
+  if (newType === 'in' || newType === 'out') {
+    selectedType.value = newType;
+  } else if (!newType) {
+    selectedType.value = '';
+  }
+  fetchMovements(1);
+});
 
 // Notification state
 const notification = ref({
@@ -244,6 +261,7 @@ const getStatusBadge = (status) => {
 };
 
 onMounted(() => {
+  syncTypeFromRoute();
   fetchProductsDropdown();
   fetchMovements();
 });

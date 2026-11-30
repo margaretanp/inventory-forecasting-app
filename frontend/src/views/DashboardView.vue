@@ -1,923 +1,1060 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
-  Upload,
   Box,
   AlertCircle,
   AlertTriangle,
   ShieldCheck,
-  Wallet,
-  GripVertical,
+  SlidersHorizontal,
+  Sparkles,
+  Upload,
+  Download,
+  Printer,
+  ChevronDown,
   ArrowRight,
-  ArrowLeft,
-  Plus,
-  Check,
+  Mail,
   CheckCircle2,
-  ChevronDown
+  XCircle,
+  Info
 } from 'lucide-vue-next'
-
-import inventoryApi from '../services/inventoryApi'
+import api from '../api/axios'
 import ImportModal from '../components/ImportModal.vue'
 
-// --- State & Data ---
-const activeSubView = ref('overview') // 'overview' | 'pipeline'
-const isImportModalOpen = ref(false)
-const isLoading = ref(false)
-const products = ref([])
+const router = useRouter()
 
-// Toast notification
+// --- State ---
+const isLoading = ref(true)
+const isChartLoading = ref(false)
+const isOptimizingAlpha = ref(false)
+const isExportDropdownOpen = ref(false)
+const isImportModalOpen = ref(false)
+
+// Toast
 const toastMessage = ref('')
-const toastType = ref('success')
+const toastType = ref('success') // 'success' | 'error' | 'info'
+let toastTimeout = null
+
 const showToast = (msg, type = 'success') => {
+  if (toastTimeout) clearTimeout(toastTimeout)
   toastMessage.value = msg
   toastType.value = type
-  setTimeout(() => {
+  toastTimeout = setTimeout(() => {
     toastMessage.value = ''
-  }, 3500)
+  }, 4000)
 }
 
-// Pantry Valuation & Items needing attention
-const pantryValuation = ref('$1,748.20')
-const itemsNeedAttention = ref('6 items need attention')
+// KPI & Pipeline Summary
+const summary = ref({
+  total_products: 0,
+  total_valuation: 0,
+  critical_count: 0,
+  warning_count: 0,
+  safe_count: 0,
+  to_order_count: 0,
+  restock_sneak_peek: {
+    to_order: { count: 0, items: [] },
+    purchased: { count: 0, items: [] },
+    received: { count: 0, items: [] },
+  },
+})
 
-// --- Alpha & Series Scope ---
-const seriesScope = ref('all') // 'all' or productId
+// Products list for dropdown
+const products = ref([])
+const selectedProductId = ref('')
 const alpha = ref(0.35)
 
-// Demo Aggregate Data for "All Café Daily Units"
-const demoDates = ['Nov 05', 'Nov 07', 'Nov 09', 'Nov 11', 'Nov 13', 'Nov 15', 'Nov 17', 'Nov 18']
-const demoActuals = [180, 205, 275, 185, 215, 285, 310, 265]
-const demoForecasts = [180, 185, 215, 235, 210, 225, 280, 250]
+// Forecast Details
+const forecastData = ref({
+  product: null,
+  alpha: 0.35,
+  mape: 0,
+  mape_category: 'Sangat Akurat',
+  mape_badge_color: 'emerald',
+  next_period_label: 'Des 26',
+  next_forecast_qty: 0,
+  chart: {
+    labels: ['Jun 26', 'Jul 26', 'Agu 26', 'Sep 26', 'Okt 26', 'Nov 26'],
+    actual: [0, 0, 0, 0, 0, 0],
+    forecast: [0, 0, 0, 0, 0, 0],
+  },
+  has_active_order: false,
+  active_order_status: null,
+})
 
-// Single Product Forecast from Backend
-const singleProductForecast = ref(null)
-
-const currentForecastMetrics = computed(() => {
-  if (seriesScope.value === 'all' || !singleProductForecast.value) {
-    return {
-      nextProjection: '244.8',
-      mae: '34.3',
-      mape: '14.7',
-    }
-  }
-
-  const data = singleProductForecast.value
-  return {
-    nextProjection: data.next_forecast_qty ? String(data.next_forecast_qty) : '0',
-    mae: data.average_mape ? (data.average_mape * 0.8).toFixed(1) : '12.4',
-    mape: data.average_mape ? data.average_mape.toFixed(1) : '8.7',
+// Selected Product shortcut
+const product = computed(() => {
+  return forecastData.value?.product || {
+    id: null,
+    sku: '-',
+    name: 'Memuat...',
+    unit: 'unit',
+    category: '-',
+    lead_time_days: 0,
+    current_stock: 0,
+    safety_stock: 0,
+    reorder_point: 0,
+    purchase_price: 0,
+    status: 'safe',
   }
 })
 
-// ApexCharts Configuration
-const chartSeries = computed(() => {
-  if (seriesScope.value === 'all' || !singleProductForecast.value) {
-    return [
-      {
-        name: 'Actual',
-        type: 'area',
-        data: demoActuals,
-      },
-      {
-        name: 'Forecast',
-        type: 'line',
-        data: demoForecasts,
-      },
-    ]
-  }
+// --- Formatters ---
+const formatRupiah = (val) => {
+  const num = Math.round(Number(val) || 0)
+  return 'Rp ' + new Intl.NumberFormat('id-ID').format(num)
+}
 
-  const list = singleProductForecast.value.forecasts || []
-  const actuals = list.map(f => f.actual_qty !== null ? f.actual_qty : null)
-  const forecasts = list.map(f => f.forecast_qty !== null ? f.forecast_qty : null)
+const formatNumber = (val) => {
+  const num = Number(val) || 0
+  return new Intl.NumberFormat('id-ID', {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: Number.isInteger(num) ? 0 : 1,
+  }).format(num)
+}
 
-  return [
-    {
-      name: 'Actual',
-      type: 'area',
-      data: actuals,
-    },
-    {
-      name: 'Forecast',
-      type: 'line',
-      data: forecasts,
-    },
-  ]
+// --- Stock Ruler Math ---
+const rulerMaxVal = computed(() => {
+  const rop = Number(product.value.reorder_point) || 10
+  const stock = Number(product.value.current_stock) || 0
+  const ss = Number(product.value.safety_stock) || 5
+  return Math.max(rop * 1.5, stock * 1.25, ss * 2.5, 15)
 })
 
-const chartOptions = computed(() => {
-  const categories = (seriesScope.value === 'all' || !singleProductForecast.value)
-    ? demoDates
-    : (singleProductForecast.value.forecasts || []).map(f => f.period_month)
-
-  const isDemo = seriesScope.value === 'all' || !singleProductForecast.value
-
-  return {
-    chart: {
-      type: 'line',
-      toolbar: { show: false },
-      zoom: { enabled: false },
-      animations: {
-        enabled: true,
-        easing: 'easeinout',
-        speed: 500,
-      },
-      fontFamily: 'Plus Jakarta Sans, sans-serif',
-    },
-    colors: ['#ea5a8c', '#8b5cf6'],
-    stroke: {
-      curve: 'smooth',
-      width: [3, 2.5],
-      dashArray: [0, 6],
-    },
-    fill: {
-      type: ['gradient', 'solid'],
-      gradient: {
-        shade: 'light',
-        type: 'vertical',
-        shadeIntensity: 0.5,
-        gradientToColors: ['#fbcfe8'],
-        inverseColors: false,
-        opacityFrom: 0.45,
-        opacityTo: 0.02,
-        stops: [0, 90, 100],
-      },
-    },
-    markers: {
-      size: [5, 4.5],
-      colors: ['#ffffff', '#ffffff'],
-      strokeColors: ['#ea5a8c', '#8b5cf6'],
-      strokeWidth: 2.5,
-      hover: {
-        size: 7,
-      },
-    },
-    xaxis: {
-      categories: categories,
-      labels: {
-        style: {
-          colors: '#9c8e98',
-          fontSize: '11px',
-          fontWeight: 600,
-        },
-      },
-      axisBorder: { show: false },
-      axisTicks: { show: false },
-    },
-    yaxis: {
-      min: isDemo ? 130 : undefined,
-      max: isDemo ? 330 : undefined,
-      tickAmount: isDemo ? 4 : undefined,
-      labels: {
-        style: {
-          colors: '#9c8e98',
-          fontSize: '11px',
-          fontWeight: 600,
-        },
-        formatter: (val) => val !== null ? Math.round(val) : '',
-      },
-    },
-    grid: {
-      borderColor: '#fce7f3',
-      strokeDashArray: 4,
-      yaxis: { lines: { show: true } },
-      xaxis: { lines: { show: false } },
-      padding: { top: 0, right: 10, bottom: 0, left: 10 },
-    },
-    legend: { show: false },
-    tooltip: {
-      shared: true,
-      intersect: false,
-      y: {
-        formatter: (y) => y !== null ? `${y} units` : 'N/A',
-      },
-    },
-  }
+const criticalWidthPercent = computed(() => {
+  const ss = Number(product.value.safety_stock) || 0
+  const pct = (ss / rulerMaxVal.value) * 100
+  return Math.min(60, Math.max(10, pct))
 })
 
-// --- Restock Pipeline Cards ---
-const pipelineItems = ref([
-  // Column: To Order
-  {
-    id: 1,
-    column: 'to_order',
-    name: 'Blush Roast Espresso Beans',
-    supplier: 'Luna Roasters',
-    qty: '18 bags (1kg)',
-    price: '$396.00',
-    eta: 'Dispatch tomorrow',
-    urgency: 'Urgent',
-    stockSynced: false,
-  },
-  {
-    id: 2,
-    column: 'to_order',
-    name: 'Ribbon Bow Butter Croissants',
-    supplier: 'Maison Sucrée',
-    qty: '10 trays',
-    price: '$185.00',
-    eta: 'Next bake cycle',
-    urgency: 'Normal',
-    stockSynced: false,
-  },
-  {
-    id: 3,
-    column: 'to_order',
-    name: 'Vanilla Bean Extract Powder',
-    supplier: 'SpiceCrafters',
-    qty: '5 jars',
-    price: '$95.00',
-    eta: 'Low stock',
-    urgency: 'Normal',
-    stockSynced: false,
-  },
+const ropWidthPercent = computed(() => {
+  const ss = Number(product.value.safety_stock) || 0
+  const rop = Number(product.value.reorder_point) || 0
+  const diff = Math.max(0, rop - ss)
+  const pct = (diff / rulerMaxVal.value) * 100
+  return Math.min(50, Math.max(15, pct))
+})
 
-  // Column: Purchased
-  {
-    id: 4,
-    column: 'purchased',
-    name: 'Velvet Barista Oat Milk',
-    supplier: 'CloudOat Creamery',
-    qty: '36 cartons',
-    price: '$153.00',
-    eta: 'In transit',
-    urgency: 'Urgent',
-    stockSynced: false,
-  },
+const safeWidthPercent = computed(() => {
+  return Math.max(15, 100 - criticalWidthPercent.value - ropWidthPercent.value)
+})
 
-  // Column: Received
+const pinPositionPercent = computed(() => {
+  const stock = Number(product.value.current_stock) || 0
+  const pct = (stock / rulerMaxVal.value) * 100
+  return Math.min(96, Math.max(3, pct))
+})
+
+// --- Slider Progress Gradient ---
+const sliderBackground = computed(() => {
+  const min = 0.05
+  const max = 0.95
+  const current = alpha.value
+  const pct = ((current - min) / (max - min)) * 100
+  return `linear-gradient(to right, #C85A32 0%, #C85A32 ${pct}%, #E8E4DC ${pct}%, #E8E4DC 100%)`
+})
+
+// --- ApexCharts Configuration ---
+const chartSeries = computed(() => [
   {
-    id: 5,
-    column: 'received',
-    name: 'Rose & Vanilla Bean Syrup',
-    supplier: 'Atelier Botanicals',
-    qty: '12 bottles',
-    price: '$138.00',
-    eta: 'Checked in today',
-    urgency: 'Normal',
-    stockSynced: false,
+    name: 'Pemakaian Aktual',
+    type: 'line',
+    data: forecastData.value?.chart?.actual || [],
   },
   {
-    id: 6,
-    column: 'received',
-    name: 'Ceremonial Uji Matcha',
-    supplier: 'Kyoto Mist Tea',
-    qty: '12 tins (100g)',
-    price: '$348.00',
-    eta: 'Checked in Nov 18',
-    urgency: 'Normal',
-    stockSynced: true,
-  },
-  {
-    id: 7,
-    column: 'received',
-    name: 'Caramel Drizzle Pouch',
-    supplier: 'SweetSyrup Co',
-    qty: '8 pouches',
-    price: '$72.00',
-    eta: 'Checked in Nov 17',
-    urgency: 'Normal',
-    stockSynced: true,
+    name: 'Proyeksi SES',
+    type: 'area',
+    data: forecastData.value?.chart?.forecast || [],
   },
 ])
 
-// Pipeline getters
-const toOrderItems = computed(() => pipelineItems.value.filter(i => i.column === 'to_order'))
-const purchasedItems = computed(() => pipelineItems.value.filter(i => i.column === 'purchased'))
-const receivedItems = computed(() => pipelineItems.value.filter(i => i.column === 'received'))
+const chartOptions = computed(() => ({
+  chart: {
+    type: 'line',
+    height: 290,
+    toolbar: { show: false },
+    zoom: { enabled: false },
+    animations: {
+      enabled: true,
+      easing: 'easeinout',
+      speed: 400,
+    },
+    fontFamily: 'inherit',
+  },
+  colors: ['#2C2623', '#C85A32'],
+  stroke: {
+    curve: 'smooth',
+    width: [2.5, 2.5],
+    dashArray: [0, 5],
+  },
+  fill: {
+    type: ['solid', 'gradient'],
+    gradient: {
+      shade: 'light',
+      type: 'vertical',
+      shadeIntensity: 0.15,
+      gradientToColors: ['#C85A32'],
+      inverseColors: false,
+      opacityFrom: [1, 0.22],
+      opacityTo: [1, 0.01],
+      stops: [0, 90, 100],
+    },
+  },
+  markers: {
+    size: [4.5, 4.5],
+    colors: ['#2C2623', '#FFFFFF'],
+    strokeColors: ['#2C2623', '#C85A32'],
+    strokeWidth: 2,
+    hover: { size: 6 },
+  },
+  xaxis: {
+    categories: forecastData.value?.chart?.labels || [],
+    labels: {
+      style: {
+        colors: '#9CA3AF',
+        fontSize: '11px',
+        fontWeight: 500,
+      },
+    },
+    axisBorder: { show: false },
+    axisTicks: { show: false },
+  },
+  yaxis: {
+    labels: {
+      style: {
+        colors: '#9CA3AF',
+        fontSize: '11px',
+        fontWeight: 500,
+      },
+      formatter: (val) => (val !== null && val !== undefined ? Math.round(val) : ''),
+    },
+  },
+  grid: {
+    borderColor: '#F0ECE1',
+    strokeDashArray: 3,
+    xaxis: { lines: { show: false } },
+    yaxis: { lines: { show: true } },
+    padding: { top: 10, right: 15, bottom: 0, left: 10 },
+  },
+  legend: { show: false },
+  tooltip: {
+    shared: true,
+    intersect: false,
+    theme: 'light',
+    y: {
+      formatter: (val) => (val !== null && val !== undefined ? `${val} ${product.value.unit || 'unit'}` : '-'),
+    },
+  },
+}))
 
-const movePipelineItem = (item, targetColumn) => {
-  item.column = targetColumn
-  if (targetColumn === 'purchased') {
-    showToast(`Order "${item.name}" dipindahkan ke status Dikirim (In Transit).`)
-  } else if (targetColumn === 'received') {
-    showToast(`Order "${item.name}" telah diterima di bar (Checked In).`)
-  } else if (targetColumn === 'to_order') {
-    showToast(`Order "${item.name}" dikembalikan ke antrean Pesan.`)
+// --- Data Fetching ---
+const fetchSummary = async () => {
+  try {
+    const res = await api.get('/dashboard/summary')
+    if (res.data?.status === 'success') {
+      summary.value = res.data.data
+    }
+  } catch (err) {
+    console.error('Error fetching dashboard summary:', err)
   }
 }
 
-const syncStockItem = (item) => {
-  item.stockSynced = true
-  showToast(`Stok "${item.name}" (${item.qty}) berhasil disinkronisasi ke gudang!`, 'success')
-}
-
-// --- Fetch Data from Backend ---
-const fetchDashboardData = async () => {
-  isLoading.value = true
+const fetchProducts = async () => {
   try {
-    const res = await inventoryApi.getDashboard(alpha.value)
-    if (res.data.status === 'success') {
-      products.value = res.data.products || []
+    const res = await api.get('/products?all=1')
+    if (res.data?.status === 'success') {
+      products.value = res.data.data || []
+      if (products.value.length > 0 && !selectedProductId.value) {
+        selectedProductId.value = products.value[0].id
+      }
     }
   } catch (err) {
-    console.warn('Backend API connection warning:', err)
+    console.error('Error fetching products:', err)
+  }
+}
+
+const fetchForecast = async (productId, alphaVal) => {
+  isChartLoading.value = true
+  try {
+    const params = {}
+    if (productId) params.product_id = productId
+    if (alphaVal !== undefined && alphaVal !== null) params.alpha = alphaVal
+
+    const res = await api.get('/dashboard/forecast', { params })
+    if (res.data?.status === 'success') {
+      forecastData.value = res.data.data
+      alpha.value = Number(res.data.data.alpha)
+      if (res.data.data.product?.id) {
+        selectedProductId.value = res.data.data.product.id
+      }
+    }
+  } catch (err) {
+    console.error('Error fetching forecast:', err)
+    showToast('Gagal memuat proyeksi SES untuk produk ini.', 'error')
+  } finally {
+    isChartLoading.value = false
+  }
+}
+
+const onProductChange = () => {
+  if (selectedProductId.value) {
+    fetchForecast(selectedProductId.value, alpha.value)
+  }
+}
+
+// Alpha Slider Debounce
+let alphaTimeout = null
+const onAlphaSliderInput = () => {
+  if (alphaTimeout) clearTimeout(alphaTimeout)
+  alphaTimeout = setTimeout(() => {
+    fetchForecast(selectedProductId.value, alpha.value)
+  }, 250)
+}
+
+// Auto-Best Alpha
+const runAutoBestAlpha = async () => {
+  if (!selectedProductId.value || isOptimizingAlpha.value) return
+
+  isOptimizingAlpha.value = true
+  try {
+    const res = await api.post('/dashboard/forecast/auto-alpha', {
+      product_id: selectedProductId.value,
+    })
+
+    if (res.data?.status === 'success') {
+      alpha.value = Number(res.data.best_alpha)
+      if (res.data.data) {
+        forecastData.value = res.data.data
+      } else {
+        await fetchForecast(selectedProductId.value, alpha.value)
+      }
+      showToast(res.data.message || `Optimal α = ${alpha.value} diterapkan!`, 'success')
+    }
+  } catch (err) {
+    console.error('Error auto-optimizing alpha:', err)
+    showToast('Gagal mencari nilai alpha optimal.', 'error')
+  } finally {
+    isOptimizingAlpha.value = false
+  }
+}
+
+// Download CSV Report
+const isExporting = ref(false)
+const downloadCsvReport = async () => {
+  isExportDropdownOpen.value = false
+  isExporting.value = true
+  try {
+    const response = await api.get('/dashboard/export', {
+      responseType: 'blob',
+    })
+
+    const url = window.URL.createObjectURL(new Blob([response.data], { type: 'text/csv;charset=utf-8;' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `SweetBrew_Inventory_Report_${new Date().toISOString().slice(0, 10)}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+
+    showToast('Laporan CSV berhasil diunduh.', 'success')
+  } catch (err) {
+    console.error('Error downloading report:', err)
+    showToast('Gagal mengunduh laporan CSV.', 'error')
+  } finally {
+    isExporting.value = false
+  }
+}
+
+// Print / PDF Report
+const printReport = () => {
+  isExportDropdownOpen.value = false
+  window.print()
+}
+
+// Handle Import Completed
+const onImportSuccess = async () => {
+  showToast('Data inventaris berhasil diimpor & diperbarui!', 'success')
+  await Promise.all([fetchSummary(), fetchProducts(), fetchForecast(selectedProductId.value, alpha.value)])
+}
+
+// Close dropdown on outside click
+const closeDropdown = (e) => {
+  if (!e.target.closest('#export-dropdown-container')) {
+    isExportDropdownOpen.value = false
+  }
+}
+
+onMounted(async () => {
+  document.addEventListener('click', closeDropdown)
+  try {
+    await Promise.all([fetchSummary(), fetchProducts()])
+    await fetchForecast(selectedProductId.value, alpha.value)
   } finally {
     isLoading.value = false
   }
-}
-
-const loadSingleProductForecast = async (productId) => {
-  if (productId === 'all') {
-    singleProductForecast.value = null
-    return
-  }
-  isLoading.value = true
-  try {
-    const res = await inventoryApi.getProductForecast(productId, alpha.value)
-    if (res.data.status === 'success') {
-      singleProductForecast.value = res.data.data
-    }
-  } catch (err) {
-    console.error('Failed to load forecast for product', err)
-  } finally {
-    isLoading.value = false
-  }
-}
-
-watch(seriesScope, (newVal) => {
-  loadSingleProductForecast(newVal)
 })
 
-watch(alpha, () => {
-  if (seriesScope.value !== 'all') {
-    loadSingleProductForecast(seriesScope.value)
-  }
-})
-
-onMounted(() => {
-  fetchDashboardData()
+onUnmounted(() => {
+  document.removeEventListener('click', closeDropdown)
+  if (toastTimeout) clearTimeout(toastTimeout)
+  if (alphaTimeout) clearTimeout(alphaTimeout)
 })
 </script>
 
 <template>
-  <div class="space-y-6 max-w-[1400px] w-full">
-    <!-- Top Header Card (Pembungkus Welcome Back) -->
-    <header class="bg-white rounded-[2rem] p-6 px-8 border border-pink-100/60 shadow-[0_10px_35px_-5px_rgba(244,114,182,0.06)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <div>
-        <h2 class="text-2xl md:text-[28px] font-extrabold text-[#1f1620] tracking-tight">Welcome back</h2>
-        <p class="text-xs md:text-sm text-[#7a6b76] font-medium mt-1">Daily inventory pulse and demand smoothing overview</p>
+  <div class="space-y-6 pb-12">
+    <!-- Floating Toast Notification -->
+    <transition
+      enter-active-class="transform ease-out duration-300 transition"
+      enter-from-class="translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+      enter-to-class="translate-y-0 opacity-100 sm:translate-x-0"
+      leave-active-class="transition ease-in duration-200"
+      leave-from-class="opacity-100"
+      leave-to-class="opacity-0"
+    >
+      <div
+        v-if="toastMessage"
+        class="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl text-xs font-semibold border backdrop-blur-md"
+        :class="[
+          toastType === 'success' ? 'bg-emerald-900 text-white border-emerald-700' : '',
+          toastType === 'error' ? 'bg-rose-900 text-white border-rose-700' : '',
+          toastType === 'info' ? 'bg-[#2C2623] text-white border-[#443C38]' : '',
+        ]"
+      >
+        <CheckCircle2 v-if="toastType === 'success'" class="w-4 h-4 text-emerald-400 shrink-0" />
+        <XCircle v-else-if="toastType === 'error'" class="w-4 h-4 text-rose-400 shrink-0" />
+        <Info v-else class="w-4 h-4 text-orange-400 shrink-0" />
+        <span>{{ toastMessage }}</span>
       </div>
-      <div class="flex items-center gap-3">
+    </transition>
+
+    <!-- Top Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-[#2C2623] tracking-tight">
+          Dashboard & Forecasting
+        </h1>
+        <p class="text-xs sm:text-sm text-gray-500 font-medium mt-1">
+          Monitoring persediaan & proyeksi kebutuhan metode SES
+        </p>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="flex items-center gap-3 print:hidden">
+        <!-- Export Dropdown -->
+        <div id="export-dropdown-container" class="relative">
+          <button
+            type="button"
+            @click="isExportDropdownOpen = !isExportDropdownOpen"
+            class="bg-white hover:bg-[#FAF7F2] border border-[#E8E4DC] text-[#2C2623] font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-2xs transition-all active:scale-95"
+          >
+            <Download class="w-4 h-4 text-gray-500" />
+            <span>Export Laporan</span>
+            <ChevronDown class="w-3.5 h-3.5 text-gray-400 transition-transform" :class="{ 'rotate-180': isExportDropdownOpen }" />
+          </button>
+
+          <!-- Dropdown Menu -->
+          <div
+            v-if="isExportDropdownOpen"
+            class="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-[#EFECE6] p-1.5 z-30 animate-in fade-in zoom-in-95 duration-150"
+          >
+            <button
+              @click="downloadCsvReport"
+              class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-xs font-semibold text-gray-700 hover:text-[#C85A32] hover:bg-[#FDF0EB] rounded-xl transition-colors"
+            >
+              <Download class="w-4 h-4 text-gray-400" />
+              <span>Download CSV (Bahan Baku)</span>
+            </button>
+            <button
+              @click="printReport"
+              class="w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-xs font-semibold text-gray-700 hover:text-[#C85A32] hover:bg-[#FDF0EB] rounded-xl transition-colors"
+            >
+              <Printer class="w-4 h-4 text-gray-400" />
+              <span>Cetak / Print PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Import Button -->
         <button
+          type="button"
           @click="isImportModalOpen = true"
-          class="flex items-center gap-2 bg-gradient-to-r from-[#ea5a8c] to-[#e4497a] hover:from-[#e1487d] hover:to-[#db3c6f] text-white px-6 py-2.5 rounded-full font-bold text-xs shadow-[0_8px_20px_-3px_rgba(234,90,140,0.45)] transition-transform active:scale-95"
+          class="bg-[#C85A32] hover:bg-[#B34E2A] text-white font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-sm transition-all active:scale-95"
         >
-          <Upload class="w-4 h-4 text-white" :stroke-width="2.2" />
-          Import Data
+          <Upload class="w-4 h-4" />
+          <span>Import Data (CSV / Excel)</span>
         </button>
       </div>
-    </header>
+    </div>
 
-    <!-- OVERVIEW VIEW -->
-    <div v-if="activeSubView === 'overview'" class="space-y-7 animate-in fade-in duration-300">
-      <!-- 4 BENTO SUMMARY CARDS -->
-      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- Card 1: Total Products -->
-        <div class="bg-white rounded-[1.75rem] p-5 border border-pink-100/60 shadow-[0_4px_15px_-2px_rgba(0,0,0,0.02)] flex flex-col justify-between h-[120px] hover:shadow-md transition-shadow">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-[#665460]">Total Products</span>
-            <div class="w-7 h-7 rounded-full bg-slate-50 border border-gray-100 flex items-center justify-center text-gray-400">
-              <Box class="w-3.5 h-3.5" :stroke-width="1.8" />
+    <!-- 4 KPI Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- Total Bahan Baku -->
+      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#2C2623] rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-gray-600">Total Bahan Baku</span>
+          <Box class="w-4 h-4 text-gray-400" />
+        </div>
+        <div class="flex items-baseline justify-between pl-2 mt-1">
+          <span class="text-3xl font-extrabold text-[#2C2623] tracking-tight">
+            {{ summary.total_products }}
+          </span>
+          <span class="text-xs font-bold text-gray-500">
+            {{ formatRupiah(summary.total_valuation) }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Status Critical -->
+      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#DC2626] rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-gray-600">Status Critical</span>
+          <AlertCircle class="w-4 h-4 text-[#DC2626]" />
+        </div>
+        <div class="flex items-baseline justify-between pl-2 mt-1">
+          <span class="text-3xl font-extrabold text-[#DC2626] tracking-tight">
+            {{ summary.critical_count }}
+          </span>
+          <span class="text-xs font-medium text-gray-400">
+            Stok ≤ Safety Stock
+          </span>
+        </div>
+      </div>
+
+      <!-- Status Warning (ROP) -->
+      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#D97706] rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-gray-600">Status Warning (ROP)</span>
+          <AlertTriangle class="w-4 h-4 text-[#D97706]" />
+        </div>
+        <div class="flex items-baseline justify-between pl-2 mt-1">
+          <span class="text-3xl font-extrabold text-[#D97706] tracking-tight">
+            {{ summary.warning_count }}
+          </span>
+          <span class="text-xs font-medium text-gray-400">
+            Menyentuh titik ROP
+          </span>
+        </div>
+      </div>
+
+      <!-- Status Safe -->
+      <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 shadow-2xs relative overflow-hidden flex flex-col justify-between">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#16A34A] rounded-l-2xl"></div>
+        <div class="flex items-center justify-between text-gray-500 mb-2 pl-2">
+          <span class="text-xs font-semibold text-gray-600">Status Safe</span>
+          <ShieldCheck class="w-4 h-4 text-[#16A34A]" />
+        </div>
+        <div class="flex items-baseline justify-between pl-2 mt-1">
+          <span class="text-3xl font-extrabold text-[#16A34A] tracking-tight">
+            {{ summary.safe_count }}
+          </span>
+          <span class="text-xs font-medium text-gray-400">
+            Di atas batas ROP
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Forecasting Area (2 Columns) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      
+      <!-- Left Column (~65% / 7-8 cols): Chart + Alpha Tuner -->
+      <div class="lg:col-span-8 bg-white rounded-2xl border border-[#EFECE6] p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+        <!-- Chart Header & Filter -->
+        <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pb-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-[#2C2623] tracking-tight">
+              Proyeksi Permintaan · Actual vs SES Forecast
+            </h2>
+            <!-- Custom Legend -->
+            <div class="flex items-center gap-5 mt-1.5 text-xs text-gray-600">
+              <div class="flex items-center gap-2">
+                <span class="w-4 h-0.5 bg-[#2C2623] rounded-full inline-block"></span>
+                <span class="font-medium text-[#2C2623]">Pemakaian Aktual</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-4 border-b-2 border-dashed border-[#C85A32] inline-block"></span>
+                <span class="font-medium text-[#C85A32]">Proyeksi SES</span>
+              </div>
             </div>
           </div>
-          <div class="flex items-baseline justify-between">
-            <span class="text-3xl font-extrabold text-[#1e1b4b] tracking-tight">12</span>
-            <span class="text-xs text-[#8f818b] font-medium">$1,748.20 on shelf</span>
+
+          <!-- Product Select Dropdown -->
+          <div class="w-full sm:w-64">
+            <label class="block text-[11px] font-semibold text-gray-400 mb-1">
+              Filter Produk
+            </label>
+            <div class="relative">
+              <select
+                v-model="selectedProductId"
+                @change="onProductChange"
+                class="w-full appearance-none bg-[#FAF7F2] border border-[#E8E4DC] hover:border-[#C85A32] text-[#2C2623] text-xs font-semibold rounded-xl px-3 py-2 pr-8 focus:outline-none focus:ring-2 focus:ring-[#C85A32]/20 transition-colors cursor-pointer"
+              >
+                <option v-for="p in products" :key="p.id" :value="p.id">
+                  {{ p.name }} ({{ p.sku }})
+                </option>
+              </select>
+              <ChevronDown class="w-4 h-4 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
         </div>
 
-        <!-- Card 2: Critical Stock -->
-        <div class="bg-[#FFF5F7] rounded-[1.75rem] p-5 border border-rose-100/70 shadow-[0_4px_15px_-2px_rgba(244,63,94,0.04)] flex flex-col justify-between h-[120px] hover:shadow-md transition-shadow">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-[#9f1239]">Critical Stock</span>
-            <div class="w-7 h-7 rounded-full bg-rose-100/70 border border-rose-200/50 flex items-center justify-center text-[#be123c]">
-              <AlertCircle class="w-3.5 h-3.5" :stroke-width="1.8" />
-            </div>
-          </div>
-          <div class="flex items-baseline justify-between">
-            <span class="text-3xl font-extrabold text-[#9f1239] tracking-tight">3</span>
-            <span class="text-xs text-[#9f1239]/80 font-medium">Below min threshold</span>
-          </div>
-        </div>
-
-        <!-- Card 3: Warning -->
-        <div class="bg-[#FFFDF5] rounded-[1.75rem] p-5 border border-amber-100/70 shadow-[0_4px_15px_-2px_rgba(245,158,11,0.04)] flex flex-col justify-between h-[120px] hover:shadow-md transition-shadow">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-[#b45309]">Warning</span>
-            <div class="w-7 h-7 rounded-full bg-amber-100/70 border border-amber-200/50 flex items-center justify-center text-[#b45309]">
-              <AlertTriangle class="w-3.5 h-3.5" :stroke-width="1.8" />
-            </div>
-          </div>
-          <div class="flex items-baseline justify-between">
-            <span class="text-3xl font-extrabold text-[#b45309] tracking-tight">3</span>
-            <span class="text-xs text-[#b45309]/80 font-medium">At reorder point</span>
-          </div>
-        </div>
-
-        <!-- Card 4: Safe -->
-        <div class="bg-[#F6FDF9] rounded-[1.75rem] p-5 border border-emerald-100/70 shadow-[0_4px_15px_-2px_rgba(16,185,129,0.04)] flex flex-col justify-between h-[120px] hover:shadow-md transition-shadow">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-[#047857]">Safe</span>
-            <div class="w-7 h-7 rounded-full bg-emerald-100/70 border border-emerald-200/50 flex items-center justify-center text-[#047857]">
-              <ShieldCheck class="w-3.5 h-3.5" :stroke-width="1.8" />
-            </div>
-          </div>
-          <div class="flex items-baseline justify-between">
-            <span class="text-3xl font-extrabold text-[#047857] tracking-tight">6</span>
-            <span class="text-xs text-[#047857]/80 font-medium">Healthy par stock</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- DEMAND FORECAST CARD WITH APEXCHARTS -->
-      <section class="bg-white rounded-[2rem] p-7 md:p-8 border border-pink-100/60 shadow-[0_10px_35px_-5px_rgba(244,114,182,0.06)] space-y-6">
-        <!-- Forecast Header & Controls -->
-        <div class="flex flex-col xl:flex-row xl:items-start justify-between gap-6">
-          <!-- Left Info & Metrics -->
-          <div class="space-y-2">
-            <h3 class="text-xl font-extrabold text-[#1f1620] tracking-tight">
-              Demand Forecast · Actual vs Forecast
-            </h3>
-
-            <!-- Legend row -->
-            <div class="flex items-center gap-3 text-xs pt-0.5">
-              <span class="inline-flex items-center gap-1.5 font-bold text-[#4c3a47]">
-                <span class="w-2.5 h-2.5 rounded-full bg-[#ea5a8c]"></span>
-                Actual
+        <!-- Precision Alpha (α) Tuner Box -->
+        <div class="bg-[#FAF7F2] border border-[#EFECE6] rounded-2xl p-4 my-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <!-- Left: Title & Alpha Pill -->
+            <div class="flex items-center gap-2.5">
+              <SlidersHorizontal class="w-4 h-4 text-[#C85A32]" />
+              <span class="text-xs sm:text-sm font-bold text-[#2C2623]">
+                Precision Alpha (α) Tuner
               </span>
-              <span class="inline-flex items-center gap-1.5 font-bold text-[#4c3a47]">
-                <span class="w-2.5 h-2.5 rounded-full bg-[#8b5cf6]"></span>
-                Forecast
+              <span class="bg-white border border-[#E8E4DC] text-[#2C2623] font-mono font-bold text-xs px-2.5 py-0.5 rounded-lg shadow-2xs">
+                α = {{ Number(alpha).toFixed(2) }}
               </span>
             </div>
 
-            <!-- Metrics rows -->
-            <div class="text-xs text-[#7b6b77] font-medium space-y-1">
-              <div class="flex items-center gap-3">
-                <span>
-                  Next-Day Projection: <span class="font-bold text-[#be123c]">{{ currentForecastMetrics.nextProjection }} units</span>
-                </span>
-                <span class="text-gray-300">·</span>
-                <span>
-                  MAE: <span class="font-bold text-[#1f1620]">{{ currentForecastMetrics.mae }}</span>
-                </span>
-                <span class="text-gray-300">·</span>
-              </div>
-              <div>
-                MAPE: <span class="font-bold text-[#1f1620]">{{ currentForecastMetrics.mape }}%</span>
-              </div>
+            <!-- Right: MAPE badge & Auto-Best Button -->
+            <div class="flex items-center gap-2.5">
+              <!-- MAPE Badge -->
+              <span
+                class="text-[11px] sm:text-xs font-bold px-3 py-1 rounded-full border flex items-center gap-1.5"
+                :class="[
+                  forecastData.mape < 10 ? 'bg-[#E6F7F0] text-emerald-800 border-emerald-200' : '',
+                  forecastData.mape >= 10 && forecastData.mape <= 20 ? 'bg-[#EFF6FF] text-blue-800 border-blue-200' : '',
+                  forecastData.mape > 20 && forecastData.mape <= 50 ? 'bg-[#FFFBEB] text-amber-800 border-amber-200' : '',
+                  forecastData.mape > 50 ? 'bg-[#FEF2F2] text-rose-800 border-rose-200' : '',
+                ]"
+              >
+                MAPE {{ forecastData.mape }}% · {{ forecastData.mape_category }}
+              </span>
+
+              <!-- Auto-Best Alpha Button -->
+              <button
+                type="button"
+                @click="runAutoBestAlpha"
+                :disabled="isOptimizingAlpha"
+                class="bg-[#242220] hover:bg-[#383431] disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition-all active:scale-95 shadow-2xs cursor-pointer"
+              >
+                <Sparkles class="w-3.5 h-3.5 text-amber-300" :class="{ 'animate-spin': isOptimizingAlpha }" />
+                <span>{{ isOptimizingAlpha ? 'Mengoptimalkan...' : 'Auto-Best α' }}</span>
+              </button>
             </div>
           </div>
 
-          <!-- Right Controls: Scope Selector & Alpha Slider -->
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 shrink-0">
-            <!-- Series Scope Dropdown -->
-            <div class="space-y-1">
-              <span class="block text-xs font-semibold text-[#8a7b85]">Series Scope</span>
-              <div class="relative">
-                <select
-                  v-model="seriesScope"
-                  class="appearance-none bg-[#FAF7F9] border border-pink-100 rounded-full px-4 py-2 pr-9 text-xs font-bold text-[#3b2a36] focus:outline-none focus:border-pink-300 shadow-2xs cursor-pointer"
-                >
-                  <option value="all">All Café Daily Units</option>
-                  <option v-for="p in products" :key="p.id" :value="p.id">
-                    {{ p.sku }}: {{ p.name }}
-                  </option>
-                </select>
-                <ChevronDown class="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            </div>
-
-            <!-- Alpha Weight (α) Slider Box -->
-            <div class="bg-[#FAF6F9] border border-pink-100/70 rounded-2xl p-3 min-w-[250px] space-y-2 shadow-2xs">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-[#44333f]">Alpha Weight (α)</span>
-                <span class="font-black text-[#be123c] text-xs">
-                  {{ alpha }}
-                </span>
-              </div>
-
-              <!-- Range Input -->
-              <input
-                v-model.number="alpha"
-                type="range"
-                min="0.05"
-                max="0.95"
-                step="0.05"
-                class="alpha-slider"
-              />
-
-              <!-- Sub-labels -->
-              <div class="flex items-center justify-between text-[10px] text-[#9c8e98] font-medium">
-                <span>0.05 Smooth</span>
-                <span>Balanced rhythm</span>
-                <span>0.95 Reactive</span>
-              </div>
+          <!-- Slider Row -->
+          <div class="mt-4 px-1">
+            <input
+              type="range"
+              min="0.05"
+              max="0.95"
+              step="0.05"
+              v-model.number="alpha"
+              @input="onAlphaSliderInput"
+              :style="{ background: sliderBackground }"
+              class="alpha-slider w-full h-2 rounded-full cursor-pointer appearance-none outline-none"
+            />
+            <!-- Ticks -->
+            <div class="flex justify-between text-[10px] font-mono text-gray-400 mt-2 px-0.5">
+              <span>0.05</span>
+              <span>0.20</span>
+              <span>0.35</span>
+              <span>0.50</span>
+              <span>0.65</span>
+              <span>0.80</span>
+              <span>0.95</span>
             </div>
           </div>
         </div>
 
-        <!-- Chart Area -->
-        <div class="w-full h-[320px] -ml-2">
+        <!-- ApexCharts -->
+        <div class="mt-2 relative min-h-[290px]">
+          <div v-if="isChartLoading" class="absolute inset-0 bg-white/60 backdrop-blur-2xs flex items-center justify-center z-10">
+            <div class="flex items-center gap-2 text-xs font-semibold text-gray-500">
+              <div class="w-4 h-4 border-2 border-[#C85A32] border-t-transparent rounded-full animate-spin"></div>
+              <span>Menghitung proyeksi...</span>
+            </div>
+          </div>
           <apexchart
             type="line"
-            height="320"
+            height="290"
             :options="chartOptions"
             :series="chartSeries"
           />
         </div>
-      </section>
-
-      <!-- RESTOCK PIPELINE SNEAK PEEK SECTION -->
-      <section class="bg-white rounded-[2rem] p-7 md:p-8 border border-pink-100/60 shadow-[0_10px_35px_-5px_rgba(244,114,182,0.06)] space-y-6">
-        <!-- Section Title & CTA -->
-        <div class="flex items-center justify-between">
-          <div>
-            <h3 class="text-xl font-bold text-[#1f1620] tracking-tight">Restock Pipeline Sneak Peek</h3>
-            <p class="text-xs text-[#8f818b] font-medium mt-0.5">Drag cards across columns or use quick-move arrows to update order status</p>
-          </div>
-          <button
-            @click="activeSubView = 'pipeline'"
-            class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-gray-200/80 bg-white hover:bg-gray-50 text-[#3f313c] font-semibold text-xs transition-colors active:scale-95"
-          >
-            Open Full Board
-            <ArrowRight class="w-3.5 h-3.5 text-gray-500" />
-          </button>
-        </div>
-
-        <!-- 3 Columns Kanban -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <!-- COLUMN 1: TO ORDER -->
-          <div class="bg-[#FFF5F7]/80 border border-rose-100/70 rounded-[1.5rem] p-4 flex flex-col space-y-3.5">
-            <div class="flex items-start justify-between pb-1 border-b border-rose-100/40">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h4 class="font-bold text-sm text-[#3b2a36]">To Order</h4>
-                  <span class="w-5 h-5 rounded-full bg-rose-200/60 text-rose-700 font-bold text-[10px] flex items-center justify-center">
-                    {{ toOrderItems.length }}
-                  </span>
-                </div>
-                <p class="text-[10px] text-gray-400">Awaiting supplier checkout</p>
-              </div>
-            </div>
-
-            <div class="space-y-3">
-              <div
-                v-for="item in toOrderItems.slice(0, 2)"
-                :key="item.id"
-                class="bg-white rounded-2xl p-4 border border-rose-100/60 shadow-sm space-y-2.5 hover:shadow-md transition-shadow"
-              >
-                <div class="flex items-start justify-between">
-                  <div>
-                    <h5 class="font-bold text-xs text-[#201520] leading-snug">{{ item.name }}</h5>
-                    <p class="text-[10px] text-[#8e818b]">{{ item.supplier }} · <span class="font-semibold text-[#4a3a46]">{{ item.qty }}</span></p>
-                  </div>
-                  <GripVertical class="w-3.5 h-3.5 text-gray-300 cursor-grab shrink-0" />
-                </div>
-
-                <div class="flex items-center justify-between text-[11px] pt-1">
-                  <span class="text-[#7a6b77] font-semibold">
-                    <span class="text-[#1f1620] font-bold">{{ item.price }}</span> · {{ item.eta }}
-                  </span>
-                  <span
-                    :class="[
-                      'text-[10px] font-bold',
-                      item.urgency === 'Urgent' ? 'text-rose-600' : 'text-gray-400'
-                    ]"
-                  >
-                    {{ item.urgency }}
-                  </span>
-                </div>
-
-                <div class="flex items-center justify-start pt-1">
-                  <button
-                    @click="movePipelineItem(item, 'purchased')"
-                    class="inline-flex items-center gap-1 bg-[#FFF0F5] hover:bg-pink-100 text-purple-700 px-3 py-1 rounded-full text-[11px] font-bold transition-colors active:scale-95"
-                  >
-                    Purchased
-                    <ArrowRight class="w-3 h-3 text-purple-600" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="text-center pt-1">
-              <button @click="activeSubView = 'pipeline'" class="text-[11px] text-[#8a7b86] font-semibold hover:text-gray-700">
-                +1 more in To Order
-              </button>
-            </div>
-          </div>
-
-          <!-- COLUMN 2: PURCHASED -->
-          <div class="bg-[#F8F7FF]/90 border border-purple-100/70 rounded-[1.5rem] p-4 flex flex-col space-y-3.5">
-            <div class="flex items-start justify-between pb-1 border-b border-purple-100/40">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h4 class="font-bold text-sm text-[#3b2a36]">Purchased</h4>
-                  <span class="w-5 h-5 rounded-full bg-purple-200/60 text-purple-700 font-bold text-[10px] flex items-center justify-center">
-                    {{ purchasedItems.length }}
-                  </span>
-                </div>
-                <p class="text-[10px] text-gray-400">Confirmed & in transit</p>
-              </div>
-            </div>
-
-            <div class="space-y-3">
-              <div
-                v-for="item in purchasedItems"
-                :key="item.id"
-                class="bg-white rounded-2xl p-4 border border-purple-100/60 shadow-sm space-y-2.5 hover:shadow-md transition-shadow"
-              >
-                <div class="flex items-start justify-between">
-                  <div>
-                    <h5 class="font-bold text-xs text-[#201520] leading-snug">{{ item.name }}</h5>
-                    <p class="text-[10px] text-[#8e818b]">{{ item.supplier }} · <span class="font-semibold text-[#4a3a46]">{{ item.qty }}</span></p>
-                  </div>
-                  <GripVertical class="w-3.5 h-3.5 text-gray-300 cursor-grab shrink-0" />
-                </div>
-
-                <div class="flex items-center justify-between text-[11px] pt-1">
-                  <span class="text-[#7a6b77] font-semibold">
-                    <span class="text-[#1f1620] font-bold">{{ item.price }}</span> · {{ item.eta }}
-                  </span>
-                  <span
-                    :class="[
-                      'text-[10px] font-bold',
-                      item.urgency === 'Urgent' ? 'text-rose-600' : 'text-gray-400'
-                    ]"
-                  >
-                    {{ item.urgency }}
-                  </span>
-                </div>
-
-                <div class="flex items-center gap-2 pt-1">
-                  <button
-                    @click="movePipelineItem(item, 'to_order')"
-                    class="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors active:scale-95"
-                  >
-                    <ArrowLeft class="w-3 h-3" />
-                    Back
-                  </button>
-                  <button
-                    @click="movePipelineItem(item, 'received')"
-                    class="inline-flex items-center gap-1 bg-[#FFF0F5] hover:bg-pink-100 text-purple-700 px-3 py-1 rounded-full text-[11px] font-bold transition-colors active:scale-95"
-                  >
-                    Received
-                    <ArrowRight class="w-3 h-3 text-purple-600" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- COLUMN 3: RECEIVED -->
-          <div class="bg-[#F6FDF9]/90 border border-emerald-100/70 rounded-[1.5rem] p-4 flex flex-col space-y-3.5">
-            <div class="flex items-start justify-between pb-1 border-b border-emerald-100/40">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h4 class="font-bold text-sm text-[#3b2a36]">Received</h4>
-                  <span class="w-5 h-5 rounded-full bg-emerald-200/60 text-emerald-800 font-bold text-[10px] flex items-center justify-center">
-                    {{ receivedItems.length }}
-                  </span>
-                </div>
-                <p class="text-[10px] text-gray-400">Checked into backbar</p>
-              </div>
-            </div>
-
-            <div class="space-y-3">
-              <div
-                v-for="item in receivedItems.slice(0, 2)"
-                :key="item.id"
-                class="bg-white rounded-2xl p-4 border border-emerald-100/60 shadow-sm space-y-2.5 hover:shadow-md transition-shadow"
-              >
-                <div class="flex items-start justify-between">
-                  <div>
-                    <h5 class="font-bold text-xs text-[#201520] leading-snug">{{ item.name }}</h5>
-                    <p class="text-[10px] text-[#8e818b]">{{ item.supplier }} · <span class="font-semibold text-[#4a3a46]">{{ item.qty }}</span></p>
-                  </div>
-                  <GripVertical class="w-3.5 h-3.5 text-gray-300 cursor-grab shrink-0" />
-                </div>
-
-                <div class="flex items-center justify-between text-[11px] pt-1">
-                  <span class="text-[#7a6b77] font-semibold">
-                    <span class="text-[#1f1620] font-bold">{{ item.price }}</span> · {{ item.eta }}
-                  </span>
-                  <span class="text-[10px] font-bold text-gray-400">
-                    {{ item.urgency }}
-                  </span>
-                </div>
-
-                <div class="flex items-center gap-2 pt-1">
-                  <button
-                    @click="movePipelineItem(item, 'purchased')"
-                    class="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors active:scale-95"
-                  >
-                    <ArrowLeft class="w-3 h-3" />
-                    Back
-                  </button>
-                  <button
-                    v-if="!item.stockSynced"
-                    @click="syncStockItem(item)"
-                    class="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 px-3 py-1 rounded-full text-[11px] font-bold transition-colors active:scale-95"
-                  >
-                    <Plus class="w-3.5 h-3.5" />
-                    Add to Stock
-                  </button>
-                  <span
-                    v-else
-                    class="inline-flex items-center gap-1 text-emerald-600 text-[11px] font-bold px-1"
-                  >
-                    <Check class="w-3.5 h-3.5 text-emerald-600" />
-                    Stock synced
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div class="text-center pt-1">
-              <button @click="activeSubView = 'pipeline'" class="text-[11px] text-[#8a7b86] font-semibold hover:text-gray-700">
-                +1 more in Received
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- FULL RESTOCK PIPELINE BOARD VIEW -->
-    <div v-else-if="activeSubView === 'pipeline'" class="space-y-6 animate-in fade-in duration-300">
-      <div class="flex items-center justify-between bg-white p-6 rounded-[2rem] border border-pink-100/50 shadow-sm">
-        <div>
-          <h3 class="text-xl font-bold text-gray-900">Restock Pipeline Board</h3>
-          <p class="text-xs text-gray-400 mt-1">Kelola siklus pengadaan barang mulai dari rencana order hingga barang masuk ke stok</p>
-        </div>
-        <button
-          @click="activeSubView = 'overview'"
-          class="px-4 py-2 bg-pink-50 hover:bg-pink-100 text-pink-600 font-semibold text-xs rounded-full transition-colors"
-        >
-          ← Kembali ke Dashboard
-        </button>
       </div>
 
-      <!-- Full Board Columns -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <!-- Column 1: To Order -->
-        <div class="bg-[#FFF5F7]/90 border border-rose-100 rounded-[1.75rem] p-5 space-y-4">
-          <div class="flex items-center justify-between pb-2 border-b border-rose-100">
-            <div class="flex items-center gap-2">
-              <h4 class="font-bold text-base text-gray-900">To Order</h4>
-              <span class="w-6 h-6 rounded-full bg-rose-200 text-rose-800 font-bold text-xs flex items-center justify-center">
-                {{ toOrderItems.length }}
-              </span>
-            </div>
-            <span class="text-xs text-rose-400 font-medium">Awaiting checkout</span>
+      <!-- Right Column (~35% / 4-5 cols): Selected Product Details -->
+      <div class="lg:col-span-4 bg-white rounded-2xl border border-[#EFECE6] p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+        <div>
+          <!-- Header: SKU & Status Badge -->
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono font-bold text-gray-400 tracking-wider">
+              {{ product.sku }}
+            </span>
+            <span
+              class="text-xs font-bold px-2.5 py-0.5 rounded-full capitalize"
+              :class="[
+                product.status === 'critical' ? 'bg-[#FEE2E2] text-[#DC2626]' : '',
+                product.status === 'warning' ? 'bg-[#FEF3C7] text-[#D97706]' : '',
+                product.status === 'safe' ? 'bg-[#DCFCE7] text-[#16A34A]' : '',
+              ]"
+            >
+              {{ product.status }}
+            </span>
           </div>
 
-          <div class="space-y-3">
-            <div
-              v-for="item in toOrderItems"
-              :key="item.id"
-              class="bg-white rounded-2xl p-4 border border-rose-100/70 shadow-sm space-y-3"
-            >
-              <div class="flex items-start justify-between">
-                <div>
-                  <h5 class="font-bold text-sm text-gray-900">{{ item.name }}</h5>
-                  <p class="text-xs text-gray-400">{{ item.supplier }} · {{ item.qty }}</p>
-                </div>
-                <GripVertical class="w-4 h-4 text-gray-300" />
-              </div>
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-gray-900">{{ item.price }} <span class="text-gray-400 font-normal">· {{ item.eta }}</span></span>
-                <span :class="item.urgency === 'Urgent' ? 'text-rose-600 font-bold' : 'text-gray-400'">{{ item.urgency }}</span>
-              </div>
-              <button
-                @click="movePipelineItem(item, 'purchased')"
-                class="w-full flex items-center justify-center gap-1.5 bg-[#FFF0F5] hover:bg-pink-100 text-purple-700 py-1.5 rounded-xl text-xs font-bold transition-colors"
+          <!-- Product Name & Lead Time -->
+          <h3 class="text-base sm:text-lg font-bold text-[#2C2623] mt-2 line-clamp-1" :title="product.name">
+            {{ product.name }}
+          </h3>
+          <p class="text-xs text-gray-500 font-medium mt-0.5">
+            Lead time <span class="font-bold text-gray-800">{{ product.lead_time_days }} hari</span>
+          </p>
+
+          <!-- Penggaris Ambang Stok -->
+          <div class="mt-5 pt-4 border-t border-gray-100">
+            <div class="flex items-center justify-between text-xs mb-4">
+              <span class="font-bold text-gray-800">Penggaris Ambang Stok</span>
+              <span class="font-bold text-gray-800">
+                Posisi: {{ product.current_stock }} {{ product.unit }}
+              </span>
+            </div>
+
+            <!-- Horizontal 3-Segment Ruler Bar with Pin Marker -->
+            <div class="relative pt-5 pb-1">
+              <!-- Pin Marker -->
+              <div
+                class="absolute -top-1 flex flex-col items-center pointer-events-none transition-all duration-300 z-10"
+                :style="{ left: `${pinPositionPercent}%`, transform: 'translateX(-50%)' }"
               >
-                Tandai Sudah Dipesan (Purchased)
-                <ArrowRight class="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Column 2: Purchased -->
-        <div class="bg-[#F8F7FF]/90 border border-purple-100 rounded-[1.75rem] p-5 space-y-4">
-          <div class="flex items-center justify-between pb-2 border-b border-purple-100">
-            <div class="flex items-center gap-2">
-              <h4 class="font-bold text-base text-gray-900">Purchased</h4>
-              <span class="w-6 h-6 rounded-full bg-purple-200 text-purple-800 font-bold text-xs flex items-center justify-center">
-                {{ purchasedItems.length }}
-              </span>
-            </div>
-            <span class="text-xs text-purple-400 font-medium">In transit</span>
-          </div>
-
-          <div class="space-y-3">
-            <div
-              v-for="item in purchasedItems"
-              :key="item.id"
-              class="bg-white rounded-2xl p-4 border border-purple-100/70 shadow-sm space-y-3"
-            >
-              <div class="flex items-start justify-between">
-                <div>
-                  <h5 class="font-bold text-sm text-gray-900">{{ item.name }}</h5>
-                  <p class="text-xs text-gray-400">{{ item.supplier }} · {{ item.qty }}</p>
-                </div>
-                <GripVertical class="w-4 h-4 text-gray-300" />
+                <span class="text-[10px] font-extrabold text-[#2C2623] leading-none mb-0.5">
+                  {{ product.current_stock }}
+                </span>
+                <div class="w-1 h-5 bg-[#2C2623] rounded-full shadow-2xs"></div>
               </div>
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-gray-900">{{ item.price }} <span class="text-gray-400 font-normal">· {{ item.eta }}</span></span>
-                <span :class="item.urgency === 'Urgent' ? 'text-rose-600 font-bold' : 'text-gray-400'">{{ item.urgency }}</span>
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  @click="movePipelineItem(item, 'to_order')"
-                  class="py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-600 rounded-xl text-xs font-semibold"
-                >
-                  ← Kembali
-                </button>
-                <button
-                  @click="movePipelineItem(item, 'received')"
-                  class="py-1.5 bg-[#FFF0F5] hover:bg-pink-100 text-purple-700 rounded-xl text-xs font-bold"
-                >
-                  Tiba (Received) →
-                </button>
+
+              <!-- Bar Segments -->
+              <div class="w-full h-3 rounded-full overflow-hidden flex bg-gray-100 shadow-inner">
+                <!-- Critical Segment (Red/Pink) -->
+                <div
+                  class="bg-[#FCA5A5] h-full transition-all duration-300"
+                  :style="{ width: `${criticalWidthPercent}%` }"
+                  title="Zona Critical (Stok <= Safety Stock)"
+                ></div>
+                <!-- Warning / ROP Segment (Amber/Yellow) -->
+                <div
+                  class="bg-[#FDE68A] h-full transition-all duration-300"
+                  :style="{ width: `${ropWidthPercent}%` }"
+                  title="Zona Warning (Stok <= ROP)"
+                ></div>
+                <!-- Safe Segment (Green) -->
+                <div
+                  class="bg-[#86EFAC] h-full transition-all duration-300 flex-1"
+                  title="Zona Safe (Stok > ROP)"
+                ></div>
               </div>
             </div>
-          </div>
-        </div>
 
-        <!-- Column 3: Received -->
-        <div class="bg-[#F6FDF9]/90 border border-emerald-100 rounded-[1.75rem] p-5 space-y-4">
-          <div class="flex items-center justify-between pb-2 border-b border-emerald-100">
-            <div class="flex items-center gap-2">
-              <h4 class="font-bold text-base text-gray-900">Received</h4>
-              <span class="w-6 h-6 rounded-full bg-emerald-200 text-emerald-800 font-bold text-xs flex items-center justify-center">
-                {{ receivedItems.length }}
-              </span>
-            </div>
-            <span class="text-xs text-emerald-500 font-medium">Checked into backbar</span>
-          </div>
-
-          <div class="space-y-3">
-            <div
-              v-for="item in receivedItems"
-              :key="item.id"
-              class="bg-white rounded-2xl p-4 border border-emerald-100/70 shadow-sm space-y-3"
-            >
-              <div class="flex items-start justify-between">
-                <div>
-                  <h5 class="font-bold text-sm text-gray-900">{{ item.name }}</h5>
-                  <p class="text-xs text-gray-400">{{ item.supplier }} · {{ item.qty }}</p>
-                </div>
-                <GripVertical class="w-4 h-4 text-gray-300" />
+            <!-- 3 Mini Range Boxes Below Ruler -->
+            <div class="grid grid-cols-3 gap-2 mt-3">
+              <div class="bg-[#FEF2F2] border border-[#FEE2E2] rounded-xl p-2 text-center">
+                <span class="block text-[10px] font-semibold text-[#DC2626]">Critical</span>
+                <span class="block text-xs font-extrabold text-[#DC2626] mt-0.5">
+                  0-{{ product.safety_stock }}
+                </span>
               </div>
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-bold text-gray-900">{{ item.price }} <span class="text-gray-400 font-normal">· {{ item.eta }}</span></span>
-                <span class="text-gray-400 text-xs">{{ item.urgency }}</span>
+              <div class="bg-[#FFFBEB] border border-[#FEF3C7] rounded-xl p-2 text-center">
+                <span class="block text-[10px] font-semibold text-[#D97706]">ROP</span>
+                <span class="block text-xs font-extrabold text-[#D97706] mt-0.5">
+                  ≤ {{ product.reorder_point }}
+                </span>
               </div>
-              <div class="flex items-center gap-2">
-                <button
-                  @click="movePipelineItem(item, 'purchased')"
-                  class="px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-600 rounded-xl text-xs font-semibold"
-                >
-                  ← Back
-                </button>
-                <button
-                  v-if="!item.stockSynced"
-                  @click="syncStockItem(item)"
-                  class="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-200"
-                >
-                  <Plus class="w-4 h-4" /> Masukkan ke Stok
-                </button>
-                <span
-                  v-else
-                  class="flex-1 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
-                >
-                  <Check class="w-4 h-4" /> Stok Tersinkron
+              <div class="bg-[#F0FDF4] border border-[#DCFCE7] rounded-xl p-2 text-center">
+                <span class="block text-[10px] font-semibold text-[#16A34A]">Safe</span>
+                <span class="block text-xs font-extrabold text-[#16A34A] mt-0.5">
+                  > {{ product.reorder_point }}
                 </span>
               </div>
             </div>
           </div>
+
+          <!-- Metrics Table List -->
+          <div class="mt-5 pt-4 border-t border-gray-100 space-y-3 text-xs sm:text-sm">
+            <div class="flex items-center justify-between text-gray-600">
+              <span class="font-medium">Stok Saat Ini</span>
+              <span class="font-extrabold text-[#2C2623]">
+                {{ product.current_stock }} {{ product.unit }}
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between">
+              <span class="font-medium text-gray-600">Prediksi Bulan Depan (F t+1)</span>
+              <span class="font-extrabold text-[#C85A32] text-sm sm:text-base">
+                {{ formatNumber(forecastData.next_forecast_qty) }} {{ product.unit }}
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between text-gray-600">
+              <span class="font-medium">Safety Stock (SS)</span>
+              <span class="font-bold text-[#2C2623]">
+                {{ product.safety_stock }} {{ product.unit }}
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between text-gray-600">
+              <span class="font-medium">Reorder Point (ROP)</span>
+              <span class="font-bold text-[#2C2623]">
+                {{ product.reorder_point }} {{ product.unit }}
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between text-gray-600">
+              <span class="font-medium">Akurasi MAPE</span>
+              <span class="font-extrabold text-[#2C2623]">
+                {{ forecastData.mape }}%
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Alert Box (Critical / Warning Notification) -->
+        <div
+          v-if="product.status === 'critical' || product.status === 'warning'"
+          class="bg-[#FEF2F2] border border-[#FEE2E2] rounded-2xl p-4 mt-5 space-y-2.5"
+        >
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="bg-[#1E1B18] text-white text-[10px] font-bold px-2.5 py-1 rounded-md">
+              Auto-Added to Pipeline
+            </span>
+            <span class="bg-white border border-rose-200 text-rose-600 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1">
+              <Mail class="w-3 h-3 text-rose-500" />
+              <span>Email Alert Terkirim</span>
+            </span>
+          </div>
+          <p class="text-xs text-rose-800 leading-relaxed font-medium">
+            <span v-if="product.status === 'critical'">
+              Stok menyentuh zona Critical. Tiket pembelian telah masuk ke kolom To Order.
+            </span>
+            <span v-else>
+              Stok menyentuh titik ROP. Disarankan segera melakukan pemesanan ulang ke supplier.
+            </span>
+          </p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Bottom Section: Restock Pipeline Sneak Peek -->
+    <div class="bg-white rounded-2xl border border-[#EFECE6] p-5 sm:p-6 shadow-2xs">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-[#2C2623] tracking-tight">
+            Restock Pipeline Sneak Peek
+          </h2>
+          <p class="text-xs text-gray-500 font-medium mt-0.5">
+            Tiket batch pengadaan aktif lintas tahap To Order, Purchased, dan Received
+          </p>
+        </div>
+        <router-link
+          to="/restock-pipeline"
+          class="bg-white hover:bg-[#FAF7F2] border border-[#E8E4DC] text-[#2C2623] font-semibold text-xs px-4 py-2 rounded-xl flex items-center gap-1.5 transition-all self-start sm:self-auto shadow-2xs hover:text-[#C85A32]"
+        >
+          <span>Buka Papan Kanban</span>
+          <ArrowRight class="w-3.5 h-3.5" />
+        </router-link>
+      </div>
+
+      <!-- 3 Columns Kanban Sneak Peek -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
+        <!-- To Order Column -->
+        <div class="bg-[#F7F5F0] rounded-2xl p-3.5 border border-[#EFECE6] flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between pb-3 px-1">
+              <span class="text-xs font-bold text-gray-800">To Order</span>
+              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-gray-700 shadow-2xs">
+                {{ summary.restock_sneak_peek?.to_order?.count || 0 }}
+              </span>
+            </div>
+
+            <!-- Cards -->
+            <div class="space-y-2.5">
+              <div
+                v-for="item in summary.restock_sneak_peek?.to_order?.items || []"
+                :key="item.id"
+                class="bg-white rounded-xl p-3.5 shadow-2xs border border-white space-y-2"
+              >
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-mono font-medium text-gray-400">
+                    {{ item.sku }}
+                  </span>
+                  <span class="bg-[#FEE2E2] text-[#DC2626] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    {{ item.badge_label || 'Critical • Alert Sent' }}
+                  </span>
+                </div>
+                <h4 class="text-xs sm:text-sm font-bold text-[#2C2623] truncate" :title="item.name">
+                  {{ item.name }}
+                </h4>
+                <div class="flex items-center justify-between pt-1 text-xs">
+                  <span class="font-bold text-gray-700">{{ item.qty }} {{ item.unit }}</span>
+                  <span class="font-extrabold text-[#2C2623]">{{ formatRupiah(item.price_est) }}</span>
+                </div>
+              </div>
+
+              <div
+                v-if="!summary.restock_sneak_peek?.to_order?.items?.length"
+                class="bg-white/60 border border-dashed border-gray-200 rounded-xl p-4 text-center text-xs text-gray-400"
+              >
+                Tidak ada tiket To Order saat ini.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Purchased Column -->
+        <div class="bg-[#F7F5F0] rounded-2xl p-3.5 border border-[#EFECE6] flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between pb-3 px-1">
+              <span class="text-xs font-bold text-gray-800">Purchased</span>
+              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-gray-700 shadow-2xs">
+                {{ summary.restock_sneak_peek?.purchased?.count || 0 }}
+              </span>
+            </div>
+
+            <!-- Cards -->
+            <div class="space-y-2.5">
+              <div
+                v-for="item in summary.restock_sneak_peek?.purchased?.items || []"
+                :key="item.id"
+                class="bg-white rounded-xl p-3.5 shadow-2xs border border-white space-y-2"
+              >
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-mono font-medium text-gray-400">
+                    {{ item.sku }}
+                  </span>
+                  <span class="bg-[#FEF3C7] text-[#D97706] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    {{ item.badge_label || 'Auto-ROP' }}
+                  </span>
+                </div>
+                <h4 class="text-xs sm:text-sm font-bold text-[#2C2623] truncate" :title="item.name">
+                  {{ item.name }}
+                </h4>
+                <div class="flex items-center justify-between pt-1 text-xs">
+                  <span class="font-bold text-gray-700">{{ item.qty }} {{ item.unit }}</span>
+                  <span class="font-extrabold text-[#2C2623]">{{ formatRupiah(item.price_est) }}</span>
+                </div>
+              </div>
+
+              <div
+                v-if="!summary.restock_sneak_peek?.purchased?.items?.length"
+                class="bg-white/60 border border-dashed border-gray-200 rounded-xl p-4 text-center text-xs text-gray-400"
+              >
+                Tidak ada tiket Purchased saat ini.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Received Column -->
+        <div class="bg-[#F7F5F0] rounded-2xl p-3.5 border border-[#EFECE6] flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between pb-3 px-1">
+              <span class="text-xs font-bold text-gray-800">Received</span>
+              <span class="bg-white px-2 py-0.5 rounded-full text-[11px] font-extrabold text-gray-700 shadow-2xs">
+                {{ summary.restock_sneak_peek?.received?.count || 0 }}
+              </span>
+            </div>
+
+            <!-- Cards -->
+            <div
+              v-for="item in summary.restock_sneak_peek?.received?.items || []"
+              :key="item.id"
+              class="bg-white rounded-xl p-3.5 shadow-2xs border border-white space-y-2 mb-2.5"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-mono font-medium text-gray-400">
+                  {{ item.sku }}
+                </span>
+                <span
+                  class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                  :class="item.badge_label === 'Order Manual' ? 'bg-gray-100 text-gray-600' : 'bg-[#FEF3C7] text-[#D97706]'"
+                >
+                  {{ item.badge_label || 'Auto-ROP' }}
+                </span>
+              </div>
+              <h4 class="text-xs sm:text-sm font-bold text-[#2C2623] truncate" :title="item.name">
+                {{ item.name }}
+              </h4>
+              <div class="flex items-center justify-between pt-1 text-xs">
+                <span class="font-bold text-gray-700">{{ item.qty }} {{ item.unit }}</span>
+                <span class="font-extrabold text-[#2C2623]">{{ formatRupiah(item.price_est) }}</span>
+              </div>
+            </div>
+
+            <div
+              v-if="!summary.restock_sneak_peek?.received?.items?.length"
+              class="bg-white/60 border border-dashed border-gray-200 rounded-xl p-4 text-center text-xs text-gray-400"
+            >
+              Tidak ada tiket Received saat ini.
+            </div>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Import Data Modal -->
+    <!-- Import Modal Component -->
     <ImportModal
-      :isOpen="isImportModalOpen"
+      :is-open="isImportModalOpen"
       @close="isImportModalOpen = false"
-      @imported="fetchDashboardData"
+      @imported="onImportSuccess"
     />
-
-    <!-- Toast Notification -->
-    <div
-      v-if="toastMessage"
-      class="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 bg-gray-900/95 text-white px-5 py-3 rounded-2xl shadow-xl text-xs font-semibold backdrop-blur-md animate-in slide-in-from-bottom-5 duration-200"
-    >
-      <CheckCircle2 class="w-4 h-4 text-emerald-400 shrink-0" />
-      <span>{{ toastMessage }}</span>
-    </div>
   </div>
 </template>
+
+<style scoped>
+/* Custom Range Slider for Precision Alpha Tuner */
+.alpha-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #C85A32;
+  border: 3px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.alpha-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #B34E2A;
+}
+
+.alpha-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #C85A32;
+  border: 3px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.alpha-slider::-moz-range-thumb:hover {
+  transform: scale(1.15);
+  background: #B34E2A;
+}
+
+@media print {
+  /* Hide interactive controls and print clean paper view */
+  button,
+  .print\:hidden {
+    display: none !important;
+  }
+}
+</style>
