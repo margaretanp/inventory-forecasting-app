@@ -2,6 +2,7 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import api from '../../api/axios';
 import SearchableSelect from '../../components/SearchableSelect.vue';
+import CurrencyInput from '../../components/CurrencyInput.vue';
 import {
   Search,
   Plus,
@@ -72,7 +73,7 @@ const initialForm = {
   unit: 'kg',
   current_stock: 0,
   lead_time_days: 3,
-  purchase_price: 0,
+  purchase_price: '',
   optimal_alpha: 0.30,
   safety_stock: 0,
   reorder_point: 0,
@@ -207,7 +208,7 @@ const openEditModal = (product) => {
   form.unit = product.unit || 'kg';
   form.current_stock = product.current_stock;
   form.lead_time_days = product.lead_time_days;
-  form.purchase_price = product.purchase_price;
+  form.purchase_price = product.purchase_price ?? 0;
   form.optimal_alpha = product.optimal_alpha;
   form.safety_stock = product.safety_stock;
   form.reorder_point = product.reorder_point;
@@ -707,13 +708,10 @@ onMounted(() => {
             <label class="block text-xs font-semibold text-slate-700 mb-1.5">
               Harga Beli Satuan (Rp)
             </label>
-            <input
+            <CurrencyInput
               v-model="form.purchase_price"
-              type="number"
-              step="any"
-              min="0"
-              placeholder="Contoh: 125000"
-              class="w-full px-3.5 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition"
+              placeholder="Contoh: 125.000"
+              :has-error="!!formErrors.purchase_price"
             />
             <p v-if="formErrors.purchase_price" class="text-xs text-rose-500 mt-1">{{ formErrors.purchase_price[0] }}</p>
           </div>

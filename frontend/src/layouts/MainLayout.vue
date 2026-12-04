@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Sliders,
+  CalendarRange,
   LogOut,
   ChevronDown
 } from 'lucide-vue-next';
@@ -194,6 +195,16 @@ const handleLogout = async () => {
             >
               {{ toOrderCount }}
             </span>
+          </RouterLink>
+
+          <!-- 5. Rekap Mingguan -->
+          <RouterLink
+            to="/weekly-recap"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-700"
+            active-class="bg-emerald-50 text-emerald-700 font-medium shadow-2xs"
+          >
+            <CalendarRange class="w-4 h-4 shrink-0" :stroke-width="2" />
+            <span>Rekap Mingguan</span>
           </RouterLink>
         </nav>
       </div>

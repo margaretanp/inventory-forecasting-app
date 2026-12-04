@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\RecapController;
 use App\Http\Controllers\Api\RestockOrderController;
 use App\Http\Controllers\Api\StockMovementController;
 use App\Http\Controllers\Api\SupplierController;
@@ -49,4 +50,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/dashboard/export', [DashboardController::class, 'export']);
     Route::post('/dashboard/import', [InventoryController::class, 'importCsv']);
     Route::post('/dashboard/import/preview', [InventoryController::class, 'previewImport']);
+
+    // Weekly Recap Routes
+    Route::get('/recaps/weekly', [RecapController::class, 'weekly']);
+    Route::get('/recaps/weekly/export', [RecapController::class, 'exportWeekly']);
 });

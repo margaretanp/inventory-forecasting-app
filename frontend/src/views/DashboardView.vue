@@ -19,7 +19,9 @@ import {
   Info,
   Search,
   X,
-  Check
+  Check,
+  Calendar,
+  RotateCcw
 } from 'lucide-vue-next'
 import api from '../api/axios'
 import ImportModal from '../components/ImportModal.vue'
@@ -158,98 +160,328 @@ const sliderBackground = computed(() => {
   return `linear-gradient(to right, #059669 0%, #059669 ${pct}%, #E2E8F0 ${pct}%, #E2E8F0 100%)`
 })
 
+// --- Chart Period Filter State & Helpers ---
+const INDONESIAN_MONTH_TO_NUM = {
+  Jan: '01',
+  Feb: '02',
+  Mar: '03',
+  Apr: '04',
+  Mei: '05',
+  Jun: '06',
+  Jul: '07',
+  Agu: '08',
+  Sep: '09',
+  Okt: '10',
+  Nov: '11',
+  Des: '12',
+}
+
+const parseLabelToYearMonth = (label) => {
+  if (!label) return null
+  const trimmed = String(label).trim()
+  if (/^\d{4}-\d{2}$/.test(trimmed)) return trimmed
+
+  const parts = trimmed.split(/\s+/)
+  if (parts.length !== 2) return null
+
+  const monthNum = INDONESIAN_MONTH_TO_NUM[parts[0]]
+  if (!monthNum) return null
+
+  const yearStr = parts[1].length === 2 ? `20${parts[1]}` : parts[1]
+  if (!/^\d{4}$/.test(yearStr)) return null
+
+  return `${yearStr}-${monthNum}`
+}
+
+const parsedChartPoints = computed(() => {
+  const labels = forecastData.value?.chart?.labels || []
+  const actuals = forecastData.value?.chart?.actual || []
+  const forecasts = forecastData.value?.chart?.forecast || []
+
+  return labels.map((label, idx) => {
+    const ym = parseLabelToYearMonth(label)
+    return {
+      index: idx,
+      label,
+      ym,
+      year: ym ? ym.slice(0, 4) : null,
+      actual: actuals[idx] ?? 0,
+      forecast: forecasts[idx] ?? 0,
+    }
+  })
+})
+
+const availableYears = computed(() => {
+  const yearsSet = new Set()
+  parsedChartPoints.value.forEach((p) => {
+    if (p.year) yearsSet.add(p.year)
+  })
+  return Array.from(yearsSet).sort()
+})
+
+const minAvailableYm = computed(() => {
+  const valid = parsedChartPoints.value.find((p) => p.ym)
+  return valid ? valid.ym : ''
+})
+
+const maxAvailableYm = computed(() => {
+  const validList = parsedChartPoints.value.filter((p) => p.ym)
+  return validList.length > 0 ? validList[validList.length - 1].ym : ''
+})
+
+const chartPeriodPreset = ref('all') // 'all' | '12m' | '6m' | 'year:YYYY' | 'custom'
+const chartStartMonth = ref('')
+const chartEndMonth = ref('')
+
+const applyPeriodPreset = (preset) => {
+  chartPeriodPreset.value = preset
+  const yms = parsedChartPoints.value.map((p) => p.ym).filter(Boolean)
+
+  if (yms.length === 0) {
+    chartStartMonth.value = ''
+    chartEndMonth.value = ''
+    return
+  }
+
+  if (preset === 'all') {
+    chartStartMonth.value = yms[0]
+    chartEndMonth.value = yms[yms.length - 1]
+    return
+  }
+
+  if (preset === '12m' || preset === '6m') {
+    const count = preset === '12m' ? 12 : 6
+    const sliced = yms.slice(-count)
+    chartStartMonth.value = sliced[0]
+    chartEndMonth.value = sliced[sliced.length - 1]
+    return
+  }
+
+  if (preset.startsWith('year:')) {
+    const targetYear = preset.slice(5)
+    const yearYms = yms.filter((ym) => ym.startsWith(`${targetYear}-`))
+    if (yearYms.length > 0) {
+      chartStartMonth.value = yearYms[0]
+      chartEndMonth.value = yearYms[yearYms.length - 1]
+    } else {
+      chartPeriodPreset.value = 'all'
+      chartStartMonth.value = yms[0]
+      chartEndMonth.value = yms[yms.length - 1]
+    }
+  }
+}
+
+const syncChartPeriodForDataset = () => {
+  const yms = parsedChartPoints.value.map((p) => p.ym).filter(Boolean)
+  if (yms.length === 0) {
+    chartPeriodPreset.value = 'all'
+    chartStartMonth.value = ''
+    chartEndMonth.value = ''
+    return
+  }
+
+  const preset = chartPeriodPreset.value
+  if (preset === 'all' || preset === '12m' || preset === '6m') {
+    applyPeriodPreset(preset)
+    return
+  }
+
+  if (preset.startsWith('year:')) {
+    const targetYear = preset.slice(5)
+    if (availableYears.value.includes(targetYear)) {
+      applyPeriodPreset(preset)
+    } else {
+      applyPeriodPreset('all')
+    }
+    return
+  }
+
+  // Custom range: preserve if at least 1 data point matches new product; otherwise reset to 'all'
+  const hasMatch = yms.some((ym) => {
+    if (chartStartMonth.value && ym < chartStartMonth.value) return false
+    if (chartEndMonth.value && ym > chartEndMonth.value) return false
+    return true
+  })
+
+  if (!hasMatch) {
+    applyPeriodPreset('all')
+  }
+}
+
+const onManualStartMonthChange = () => {
+  if (!chartStartMonth.value && !chartEndMonth.value) {
+    applyPeriodPreset('all')
+    return
+  }
+  if (chartStartMonth.value && chartEndMonth.value && chartStartMonth.value > chartEndMonth.value) {
+    chartEndMonth.value = chartStartMonth.value
+  }
+  if (
+    chartStartMonth.value === minAvailableYm.value &&
+    chartEndMonth.value === maxAvailableYm.value
+  ) {
+    chartPeriodPreset.value = 'all'
+  } else {
+    chartPeriodPreset.value = 'custom'
+  }
+}
+
+const onManualEndMonthChange = () => {
+  if (!chartStartMonth.value && !chartEndMonth.value) {
+    applyPeriodPreset('all')
+    return
+  }
+  if (chartStartMonth.value && chartEndMonth.value && chartEndMonth.value < chartStartMonth.value) {
+    chartStartMonth.value = chartEndMonth.value
+  }
+  if (
+    chartStartMonth.value === minAvailableYm.value &&
+    chartEndMonth.value === maxAvailableYm.value
+  ) {
+    chartPeriodPreset.value = 'all'
+  } else {
+    chartPeriodPreset.value = 'custom'
+  }
+}
+
+const filteredChartPoints = computed(() => {
+  const points = parsedChartPoints.value
+  if (points.length === 0) return []
+
+  const start = chartStartMonth.value
+  const end = chartEndMonth.value
+  if (!start && !end) return points
+
+  return points.filter((p) => {
+    if (!p.ym) return true
+    if (start && p.ym < start) return false
+    if (end && p.ym > end) return false
+    return true
+  })
+})
+
+const isPeriodFiltered = computed(() => {
+  if (parsedChartPoints.value.length === 0) return false
+  return (
+    chartPeriodPreset.value !== 'all' ||
+    filteredChartPoints.value.length < parsedChartPoints.value.length
+  )
+})
+
 // --- ApexCharts Configuration ---
 const chartSeries = computed(() => [
   {
     name: 'Pemakaian Aktual',
     type: 'line',
-    data: forecastData.value?.chart?.actual || [],
+    data: filteredChartPoints.value.map((p) => p.actual),
   },
   {
     name: 'Proyeksi SES',
     type: 'area',
-    data: forecastData.value?.chart?.forecast || [],
+    data: filteredChartPoints.value.map((p) => p.forecast),
   },
 ])
 
-const chartOptions = computed(() => ({
-  chart: {
-    type: 'line',
-    height: 290,
-    toolbar: { show: false },
-    zoom: { enabled: false },
-    animations: {
-      enabled: true,
-      easing: 'easeinout',
-      speed: 400,
+const chartOptions = computed(() => {
+  const visibleCount = filteredChartPoints.value.length
+  const markerSize = visibleCount > 18 ? 3 : 4.5
+
+  return {
+    chart: {
+      type: 'line',
+      height: 290,
+      toolbar: {
+        show: true,
+        tools: {
+          download: false,
+          selection: false,
+          zoom: true,
+          zoomin: true,
+          zoomout: true,
+          pan: true,
+          reset: true,
+        },
+      },
+      zoom: {
+        enabled: true,
+        type: 'x',
+        autoScaleYaxis: true,
+      },
+      animations: {
+        enabled: true,
+        easing: 'easeinout',
+        speed: 400,
+      },
+      fontFamily: 'inherit',
     },
-    fontFamily: 'inherit',
-  },
-  colors: ['#0F172A', '#059669'],
-  stroke: {
-    curve: 'smooth',
-    width: [2.5, 2.5],
-    dashArray: [0, 5],
-  },
-  fill: {
-    type: ['solid', 'gradient'],
-    gradient: {
-      shade: 'light',
-      type: 'vertical',
-      shadeIntensity: 0.15,
-      gradientToColors: ['#059669'],
-      inverseColors: false,
-      opacityFrom: [1, 0.22],
-      opacityTo: [1, 0.01],
-      stops: [0, 90, 100],
+    colors: ['#0F172A', '#059669'],
+    stroke: {
+      curve: 'smooth',
+      width: [2.5, 2.5],
+      dashArray: [0, 5],
     },
-  },
-  markers: {
-    size: [4.5, 4.5],
-    colors: ['#0F172A', '#FFFFFF'],
-    strokeColors: ['#0F172A', '#059669'],
-    strokeWidth: 2,
-    hover: { size: 6 },
-  },
-  xaxis: {
-    categories: forecastData.value?.chart?.labels || [],
-    labels: {
-      style: {
-        colors: '#94A3B8',
-        fontSize: '11px',
-        fontWeight: 500,
+    fill: {
+      type: ['solid', 'gradient'],
+      gradient: {
+        shade: 'light',
+        type: 'vertical',
+        shadeIntensity: 0.15,
+        gradientToColors: ['#059669'],
+        inverseColors: false,
+        opacityFrom: [1, 0.22],
+        opacityTo: [1, 0.01],
+        stops: [0, 90, 100],
       },
     },
-    axisBorder: { show: false },
-    axisTicks: { show: false },
-  },
-  yaxis: {
-    labels: {
-      style: {
-        colors: '#94A3B8',
-        fontSize: '11px',
-        fontWeight: 500,
+    markers: {
+      size: [markerSize, markerSize],
+      colors: ['#0F172A', '#FFFFFF'],
+      strokeColors: ['#0F172A', '#059669'],
+      strokeWidth: 2,
+      hover: { size: 6 },
+    },
+    xaxis: {
+      categories: filteredChartPoints.value.map((p) => p.label),
+      tickAmount: visibleCount > 15 ? 12 : undefined,
+      labels: {
+        hideOverlappingLabels: true,
+        style: {
+          colors: '#94A3B8',
+          fontSize: '11px',
+          fontWeight: 500,
+        },
       },
-      formatter: (val) => (val !== null && val !== undefined ? Math.round(val) : ''),
+      axisBorder: { show: false },
+      axisTicks: { show: false },
     },
-  },
-  grid: {
-    borderColor: '#F1F5F9',
-    strokeDashArray: 3,
-    xaxis: { lines: { show: false } },
-    yaxis: { lines: { show: true } },
-    padding: { top: 10, right: 15, bottom: 0, left: 10 },
-  },
-  legend: { show: false },
-  tooltip: {
-    shared: true,
-    intersect: false,
-    theme: 'light',
-    y: {
-      formatter: (val) => (val !== null && val !== undefined ? `${val} ${product.value.unit || 'unit'}` : '-'),
+    yaxis: {
+      labels: {
+        style: {
+          colors: '#94A3B8',
+          fontSize: '11px',
+          fontWeight: 500,
+        },
+        formatter: (val) => (val !== null && val !== undefined ? Math.round(val) : ''),
+      },
     },
-  },
-}))
+    grid: {
+      borderColor: '#F1F5F9',
+      strokeDashArray: 3,
+      xaxis: { lines: { show: false } },
+      yaxis: { lines: { show: true } },
+      padding: { top: 10, right: 15, bottom: 0, left: 10 },
+    },
+    legend: { show: false },
+    tooltip: {
+      shared: true,
+      intersect: false,
+      theme: 'light',
+      y: {
+        formatter: (val) => (val !== null && val !== undefined ? `${val} ${product.value.unit || 'unit'}` : '-'),
+      },
+    },
+  }
+})
 
 // --- Data Fetching ---
 const fetchSummary = async () => {
@@ -291,6 +523,7 @@ const fetchForecast = async (productId, alphaVal) => {
       if (res.data.data.product?.id) {
         selectedProductId.value = res.data.data.product.id
       }
+      syncChartPeriodForDataset()
     }
   } catch (err) {
     console.error('Error fetching forecast:', err)
@@ -329,6 +562,7 @@ const runAutoBestAlpha = async () => {
       alpha.value = Number(res.data.best_alpha)
       if (res.data.data) {
         forecastData.value = res.data.data
+        syncChartPeriodForDataset()
       } else {
         await fetchForecast(selectedProductId.value, alpha.value)
       }
@@ -614,6 +848,111 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- Baris Kontrol Periode Grafik (Quick Presets + Rentang Bulan Spesifik) -->
+        <div class="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-3 mt-1 mb-2 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+          <!-- Left: Quick Preset Pills -->
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 mr-1">
+              <Calendar class="w-3.5 h-3.5 text-emerald-600" />
+              <span>Periode:</span>
+            </span>
+
+            <button
+              type="button"
+              @click="applyPeriodPreset('all')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+              :class="
+                chartPeriodPreset === 'all'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200'
+              "
+            >
+              Semua
+            </button>
+
+            <button
+              type="button"
+              @click="applyPeriodPreset('12m')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+              :class="
+                chartPeriodPreset === '12m'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200'
+              "
+            >
+              12 Bulan
+            </button>
+
+            <button
+              type="button"
+              @click="applyPeriodPreset('6m')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+              :class="
+                chartPeriodPreset === '6m'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200'
+              "
+            >
+              6 Bulan
+            </button>
+
+            <button
+              v-for="yr in availableYears"
+              :key="yr"
+              type="button"
+              @click="applyPeriodPreset(`year:${yr}`)"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+              :class="
+                chartPeriodPreset === `year:${yr}`
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200'
+              "
+            >
+              {{ yr }}
+            </button>
+          </div>
+
+          <!-- Right: Specific Month Range (Dari - Sampai) & Reset -->
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-medium text-slate-500">Dari</span>
+              <input
+                v-model="chartStartMonth"
+                type="month"
+                :min="minAvailableYm"
+                :max="maxAvailableYm"
+                @change="onManualStartMonthChange"
+                class="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition"
+              />
+            </div>
+
+            <span class="text-slate-400 text-xs">–</span>
+
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-medium text-slate-500">Sampai</span>
+              <input
+                v-model="chartEndMonth"
+                type="month"
+                :min="minAvailableYm"
+                :max="maxAvailableYm"
+                @change="onManualEndMonthChange"
+                class="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition"
+              />
+            </div>
+
+            <button
+              v-if="isPeriodFiltered"
+              type="button"
+              @click="applyPeriodPreset('all')"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 hover:bg-emerald-100 transition cursor-pointer"
+              title="Reset ke semua periode"
+            >
+              <RotateCcw class="w-3 h-3" />
+              <span>Reset</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Precision Alpha (α) Tuner Box -->
         <div class="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-4 my-3">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -689,7 +1028,37 @@ onUnmounted(() => {
               <span>Menghitung proyeksi...</span>
             </div>
           </div>
+
+          <!-- Corner Data Count Badge -->
+          <div
+            v-if="parsedChartPoints.length > 0"
+            class="flex items-center justify-between mb-1"
+          >
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200/80 px-2.5 py-0.5 rounded-full">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              Menampilkan <strong class="text-slate-800">{{ filteredChartPoints.length }}</strong> dari <strong class="text-slate-800">{{ parsedChartPoints.length }}</strong> bulan
+            </span>
+          </div>
+
+          <div
+            v-if="filteredChartPoints.length === 0 && !isChartLoading"
+            class="py-16 text-center bg-slate-50/70 border border-dashed border-slate-200 rounded-2xl"
+          >
+            <p class="text-xs font-medium text-slate-500">
+              Tidak ada titik data pada rentang bulan yang dipilih.
+            </p>
+            <button
+              type="button"
+              @click="applyPeriodPreset('all')"
+              class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
+            >
+              <RotateCcw class="w-3.5 h-3.5" />
+              <span>Tampilkan Semua Periode</span>
+            </button>
+          </div>
+
           <apexchart
+            v-else
             type="line"
             height="290"
             :options="chartOptions"

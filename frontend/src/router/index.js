@@ -60,6 +60,12 @@ const routes = [
                 component: () => import('../views/RestockPipelineView.vue'),
                 meta: { requiresAuth: true },
             },
+            {
+                path: 'weekly-recap',
+                name: 'weekly-recap',
+                component: () => import('../views/WeeklyRecapView.vue'),
+                meta: { requiresAuth: true },
+            },
         ],
     },
     {
